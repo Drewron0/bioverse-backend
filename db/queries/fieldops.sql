@@ -51,12 +51,12 @@ INSERT INTO media_evidences (
     id, project_id, spider_frame_id, coral_fragment_id, company_id,
     captured_by_operator_id, uploaded_by_admin_id, media_type,
     milestone_month, milestone_title, subtitle_metrics, media_url,
-    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, captured_at
+    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, exif_metadata, captured_at
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8,
     $9, $10, $11, $12,
-    $13, $14, $15, $16, $17
+    $13, $14, $15, $16, $17, $18
 ) RETURNING *;
 
 -- name: ListMediaEvidencesByFragmentID :many
@@ -129,4 +129,37 @@ WHERE operator_id = $2
   AND work_date <= $4
   AND verification_status = 'verified'
   AND payout_id IS NULL;
+
+-- name: CreateSubseaTelemetryLog :one
+INSERT INTO subsea_telemetry_logs (
+    id, zone_id, spider_frame_id, recorded_by_operator_id, entered_by_admin_id,
+    water_temperature_celsius, temperature_status, salinity_psu, visibility_meters,
+    camera_station_code, recorded_at
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9,
+    $10, $11
+) RETURNING *;
+
+-- name: ListSubseaTelemetryLogsByZone :many
+SELECT * FROM subsea_telemetry_logs
+WHERE zone_id = $1
+ORDER BY recorded_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: ListSubseaTelemetryLogsByCompany :many
+SELECT DISTINCT stl.*
+FROM subsea_telemetry_logs stl
+LEFT JOIN spider_frames sf ON stl.spider_frame_id = sf.id
+WHERE sf.company_id = $1
+   OR stl.zone_id IN (
+       SELECT DISTINCT zone_id FROM spider_frames WHERE company_id = $1
+   )
+ORDER BY stl.recorded_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: ListRecentSubseaTelemetryLogs :many
+SELECT * FROM subsea_telemetry_logs
+ORDER BY recorded_at DESC
+LIMIT $1 OFFSET $2;
 

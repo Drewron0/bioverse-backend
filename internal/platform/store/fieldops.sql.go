@@ -101,12 +101,12 @@ INSERT INTO media_evidences (
     id, project_id, spider_frame_id, coral_fragment_id, company_id,
     captured_by_operator_id, uploaded_by_admin_id, media_type,
     milestone_month, milestone_title, subtitle_metrics, media_url,
-    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, captured_at
+    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, exif_metadata, captured_at
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8,
     $9, $10, $11, $12,
-    $13, $14, $15, $16, $17
+    $13, $14, $15, $16, $17, $18
 ) RETURNING id, project_id, spider_frame_id, coral_fragment_id, company_id, captured_by_operator_id, verified_by_operator_id, uploaded_by_admin_id, media_type, milestone_month, milestone_title, subtitle_metrics, media_url, raw_archive_url, gps_latitude, gps_longitude, depth_meters, is_verified_healthy, cv_model_version, cv_confidence_score, cv_raw_response, exif_metadata, captured_at, created_at
 `
 
@@ -127,6 +127,7 @@ type CreateMediaEvidenceParams struct {
 	GpsLongitude         pgtype.Numeric     `json:"gps_longitude"`
 	DepthMeters          pgtype.Numeric     `json:"depth_meters"`
 	IsVerifiedHealthy    bool               `json:"is_verified_healthy"`
+	ExifMetadata         []byte             `json:"exif_metadata"`
 	CapturedAt           pgtype.Timestamptz `json:"captured_at"`
 }
 
@@ -148,6 +149,7 @@ func (q *Queries) CreateMediaEvidence(ctx context.Context, arg CreateMediaEviden
 		arg.GpsLongitude,
 		arg.DepthMeters,
 		arg.IsVerifiedHealthy,
+		arg.ExifMetadata,
 		arg.CapturedAt,
 	)
 	var i MediaEvidences
@@ -864,4 +866,206 @@ func (q *Queries) UpdateOperatorPayoutStatus(ctx context.Context, arg UpdateOper
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+
+const createSubseaTelemetryLog = `-- name: CreateSubseaTelemetryLog :one
+INSERT INTO subsea_telemetry_logs (
+    id, zone_id, spider_frame_id, recorded_by_operator_id, entered_by_admin_id,
+    water_temperature_celsius, temperature_status, salinity_psu, visibility_meters,
+    camera_station_code, recorded_at
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9,
+    $10, $11
+) RETURNING id, zone_id, spider_frame_id, recorded_by_operator_id, entered_by_admin_id, water_temperature_celsius, temperature_status, salinity_psu, visibility_meters, camera_station_code, recorded_at, created_at
+`
+
+type CreateSubseaTelemetryLogParams struct {
+	ID                      uuid.UUID          `json:"id"`
+	ZoneID                  uuid.UUID          `json:"zone_id"`
+	SpiderFrameID           pgtype.UUID        `json:"spider_frame_id"`
+	RecordedByOperatorID    pgtype.UUID        `json:"recorded_by_operator_id"`
+	EnteredByAdminID        pgtype.UUID        `json:"entered_by_admin_id"`
+	WaterTemperatureCelsius pgtype.Numeric     `json:"water_temperature_celsius"`
+	TemperatureStatus       pgtype.Text        `json:"temperature_status"`
+	SalinityPsu             pgtype.Numeric     `json:"salinity_psu"`
+	VisibilityMeters        pgtype.Numeric     `json:"visibility_meters"`
+	CameraStationCode       pgtype.Text        `json:"camera_station_code"`
+	RecordedAt              pgtype.Timestamptz `json:"recorded_at"`
+}
+
+func (q *Queries) CreateSubseaTelemetryLog(ctx context.Context, arg CreateSubseaTelemetryLogParams) (SubseaTelemetryLogs, error) {
+	row := q.db.QueryRow(ctx, createSubseaTelemetryLog,
+		arg.ID,
+		arg.ZoneID,
+		arg.SpiderFrameID,
+		arg.RecordedByOperatorID,
+		arg.EnteredByAdminID,
+		arg.WaterTemperatureCelsius,
+		arg.TemperatureStatus,
+		arg.SalinityPsu,
+		arg.VisibilityMeters,
+		arg.CameraStationCode,
+		arg.RecordedAt,
+	)
+	var i SubseaTelemetryLogs
+	err := row.Scan(
+		&i.ID,
+		&i.ZoneID,
+		&i.SpiderFrameID,
+		&i.RecordedByOperatorID,
+		&i.EnteredByAdminID,
+		&i.WaterTemperatureCelsius,
+		&i.TemperatureStatus,
+		&i.SalinityPsu,
+		&i.VisibilityMeters,
+		&i.CameraStationCode,
+		&i.RecordedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listSubseaTelemetryLogsByZone = `-- name: ListSubseaTelemetryLogsByZone :many
+SELECT id, zone_id, spider_frame_id, recorded_by_operator_id, entered_by_admin_id, water_temperature_celsius, temperature_status, salinity_psu, visibility_meters, camera_station_code, recorded_at, created_at
+FROM subsea_telemetry_logs
+WHERE zone_id = $1
+ORDER BY recorded_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListSubseaTelemetryLogsByZoneParams struct {
+	ZoneID uuid.UUID `json:"zone_id"`
+	Limit  int32     `json:"limit"`
+	Offset int32     `json:"offset"`
+}
+
+func (q *Queries) ListSubseaTelemetryLogsByZone(ctx context.Context, arg ListSubseaTelemetryLogsByZoneParams) ([]SubseaTelemetryLogs, error) {
+	rows, err := q.db.Query(ctx, listSubseaTelemetryLogsByZone, arg.ZoneID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubseaTelemetryLogs
+	for rows.Next() {
+		var i SubseaTelemetryLogs
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.SpiderFrameID,
+			&i.RecordedByOperatorID,
+			&i.EnteredByAdminID,
+			&i.WaterTemperatureCelsius,
+			&i.TemperatureStatus,
+			&i.SalinityPsu,
+			&i.VisibilityMeters,
+			&i.CameraStationCode,
+			&i.RecordedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSubseaTelemetryLogsByCompany = `-- name: ListSubseaTelemetryLogsByCompany :many
+SELECT DISTINCT stl.id, stl.zone_id, stl.spider_frame_id, stl.recorded_by_operator_id, stl.entered_by_admin_id, stl.water_temperature_celsius, stl.temperature_status, stl.salinity_psu, stl.visibility_meters, stl.camera_station_code, stl.recorded_at, stl.created_at
+FROM subsea_telemetry_logs stl
+LEFT JOIN spider_frames sf ON stl.spider_frame_id = sf.id
+WHERE sf.company_id = $1
+   OR stl.zone_id IN (
+       SELECT DISTINCT zone_id FROM spider_frames WHERE company_id = $1
+   )
+ORDER BY stl.recorded_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListSubseaTelemetryLogsByCompanyParams struct {
+	CompanyID pgtype.UUID `json:"company_id"`
+	Limit     int32       `json:"limit"`
+	Offset    int32       `json:"offset"`
+}
+
+func (q *Queries) ListSubseaTelemetryLogsByCompany(ctx context.Context, arg ListSubseaTelemetryLogsByCompanyParams) ([]SubseaTelemetryLogs, error) {
+	rows, err := q.db.Query(ctx, listSubseaTelemetryLogsByCompany, arg.CompanyID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubseaTelemetryLogs
+	for rows.Next() {
+		var i SubseaTelemetryLogs
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.SpiderFrameID,
+			&i.RecordedByOperatorID,
+			&i.EnteredByAdminID,
+			&i.WaterTemperatureCelsius,
+			&i.TemperatureStatus,
+			&i.SalinityPsu,
+			&i.VisibilityMeters,
+			&i.CameraStationCode,
+			&i.RecordedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentSubseaTelemetryLogs = `-- name: ListRecentSubseaTelemetryLogs :many
+SELECT id, zone_id, spider_frame_id, recorded_by_operator_id, entered_by_admin_id, water_temperature_celsius, temperature_status, salinity_psu, visibility_meters, camera_station_code, recorded_at, created_at
+FROM subsea_telemetry_logs
+ORDER BY recorded_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListRecentSubseaTelemetryLogsParams struct {
+	Limit  int32 `json:"limit"`
+	Offset int32 `json:"offset"`
+}
+
+func (q *Queries) ListRecentSubseaTelemetryLogs(ctx context.Context, arg ListRecentSubseaTelemetryLogsParams) ([]SubseaTelemetryLogs, error) {
+	rows, err := q.db.Query(ctx, listRecentSubseaTelemetryLogs, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubseaTelemetryLogs
+	for rows.Next() {
+		var i SubseaTelemetryLogs
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.SpiderFrameID,
+			&i.RecordedByOperatorID,
+			&i.EnteredByAdminID,
+			&i.WaterTemperatureCelsius,
+			&i.TemperatureStatus,
+			&i.SalinityPsu,
+			&i.VisibilityMeters,
+			&i.CameraStationCode,
+			&i.RecordedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

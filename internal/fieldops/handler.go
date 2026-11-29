@@ -1,9 +1,11 @@
 package fieldops
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,13 +33,15 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware func(http.Handler
 	r.Group(func(admin chi.Router) {
 		admin.Use(adminMiddleware)
 
-		// Operations routes (operators, work-logs, media): super_admin, operations, finance
+		// Operations routes (operators, work-logs, media, telemetry): super_admin, operations, finance
 		admin.Group(func(ops chi.Router) {
 			ops.Use(identity.RequireAdminRole("super_admin", "operations", "finance"))
 			ops.Post("/v1/admin/fieldops/operators", h.handleRegisterOperator)
 			ops.Get("/v1/admin/fieldops/operators/{id}", h.handleGetOperator)
 			ops.Post("/v1/admin/fieldops/work-logs", h.handleRecordWorkLog)
 			ops.Post("/v1/admin/fieldops/media", h.handleRecordMedia)
+			ops.Post("/v1/admin/fieldops/telemetry", h.handleRecordTelemetry)
+			ops.Get("/v1/admin/fieldops/telemetry", h.handleListTelemetry)
 		})
 
 		// Financial payout routes: super_admin, finance
@@ -254,6 +258,7 @@ type recordMediaRequest struct {
 	ProjectID       uuid.UUID       `json:"project_id"`
 	SpiderFrameID   *uuid.UUID      `json:"spider_frame_id,omitempty"`
 	CoralFragmentID *uuid.UUID      `json:"coral_fragment_id,omitempty"`
+	CompanyID       *uuid.UUID      `json:"company_id,omitempty"`
 	MilestoneMonth  int32           `json:"milestone_month"`
 	MilestoneTitle  string          `json:"milestone_title"`
 	MediaURL        string          `json:"media_url"`
@@ -262,6 +267,7 @@ type recordMediaRequest struct {
 	DepthMeters     decimal.Decimal `json:"depth_meters"`
 	CapturedAt      *time.Time      `json:"captured_at,omitempty"`
 	Notes           *string         `json:"notes,omitempty"`
+	ImageBase64     string          `json:"image_base64,omitempty"`
 }
 
 func (h *Handler) handleRecordMedia(w http.ResponseWriter, r *http.Request) {
@@ -281,10 +287,21 @@ func (h *Handler) handleRecordMedia(w http.ResponseWriter, r *http.Request) {
 		notes = *req.Notes
 	}
 
+	var exifBytes []byte
+	if b64 := strings.TrimSpace(req.ImageBase64); b64 != "" {
+		if idx := strings.Index(b64, ","); idx != -1 {
+			b64 = b64[idx+1:]
+		}
+		if decoded, err := base64.StdEncoding.DecodeString(b64); err == nil {
+			exifBytes = decoded
+		}
+	}
+
 	ev, err := h.service.RecordMediaEvidence(r.Context(), RecordMediaEvidenceInput{
 		ProjectID:       req.ProjectID,
 		SpiderFrameID:   req.SpiderFrameID,
 		CoralFragmentID: req.CoralFragmentID,
+		CompanyID:       req.CompanyID,
 		MilestoneMonth:  req.MilestoneMonth,
 		MilestoneTitle:  req.MilestoneTitle,
 		MediaURL:        req.MediaURL,
@@ -293,6 +310,7 @@ func (h *Handler) handleRecordMedia(w http.ResponseWriter, r *http.Request) {
 		DepthMeters:     req.DepthMeters,
 		CapturedAt:      capturedAt,
 		Notes:           notes,
+		EXIFBytes:       exifBytes,
 	})
 	if err != nil {
 		if errors.Is(err, ErrInvalidMilestoneMonth) {
@@ -304,6 +322,129 @@ func (h *Handler) handleRecordMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, ev)
+}
+
+type recordTelemetryRequest struct {
+	ZoneID                  uuid.UUID       `json:"zone_id"`
+	SpiderFrameID           *uuid.UUID      `json:"spider_frame_id,omitempty"`
+	RecordedByOperatorID    *uuid.UUID      `json:"recorded_by_operator_id,omitempty"`
+	WaterTemperatureCelsius decimal.Decimal `json:"water_temperature_celsius"`
+	TemperatureStatus       string          `json:"temperature_status,omitempty"`
+	SalinityPSU             decimal.Decimal `json:"salinity_psu"`
+	VisibilityMeters        decimal.Decimal `json:"visibility_meters"`
+	CameraStationCode       string          `json:"camera_station_code,omitempty"`
+	RecordedAt              *time.Time      `json:"recorded_at,omitempty"`
+}
+
+type telemetryDTO struct {
+	ID                      uuid.UUID  `json:"id"`
+	ZoneID                  uuid.UUID  `json:"zone_id"`
+	SpiderFrameID           *uuid.UUID `json:"spider_frame_id,omitempty"`
+	WaterTemperatureCelsius string     `json:"water_temperature_celsius"`
+	TemperatureStatus       string     `json:"temperature_status,omitempty"`
+	SalinityPSU             string     `json:"salinity_psu"`
+	VisibilityMeters        string     `json:"visibility_meters"`
+	CameraStationCode       string     `json:"camera_station_code,omitempty"`
+	RecordedAt              string     `json:"recorded_at"`
+	CreatedAt               string     `json:"created_at"`
+}
+
+func toTelemetryDTO(rec store.SubseaTelemetryLogs) telemetryDTO {
+	var frameID *uuid.UUID
+	if rec.SpiderFrameID.Valid {
+		f := uuid.UUID(rec.SpiderFrameID.Bytes)
+		frameID = &f
+	}
+	return telemetryDTO{
+		ID:                      rec.ID,
+		ZoneID:                  rec.ZoneID,
+		SpiderFrameID:           frameID,
+		WaterTemperatureCelsius: decimalutil.FromNumeric(rec.WaterTemperatureCelsius).StringFixed(2),
+		TemperatureStatus:       rec.TemperatureStatus.String,
+		SalinityPSU:             decimalutil.FromNumeric(rec.SalinityPsu).StringFixed(2),
+		VisibilityMeters:        decimalutil.FromNumeric(rec.VisibilityMeters).StringFixed(2),
+		CameraStationCode:       rec.CameraStationCode.String,
+		RecordedAt:              rec.RecordedAt.Time.UTC().Format(time.RFC3339),
+		CreatedAt:               rec.CreatedAt.Time.UTC().Format(time.RFC3339),
+	}
+}
+
+func (h *Handler) handleRecordTelemetry(w http.ResponseWriter, r *http.Request) {
+	var req recordTelemetryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if req.ZoneID == uuid.Nil {
+		httperr.BadRequest(w, r, "zone_id is required", nil)
+		return
+	}
+
+	var adminIDPtr *uuid.UUID
+	if adminID, ok := identity.GetAdminIDFromContext(r.Context()); ok {
+		adminIDPtr = &adminID
+	}
+
+	recordedAt := time.Now().UTC()
+	if req.RecordedAt != nil && !req.RecordedAt.IsZero() {
+		recordedAt = *req.RecordedAt
+	}
+
+	rec, err := h.service.RecordSubseaTelemetry(r.Context(), RecordSubseaTelemetryInput{
+		ZoneID:                  req.ZoneID,
+		SpiderFrameID:           req.SpiderFrameID,
+		RecordedByOperatorID:    req.RecordedByOperatorID,
+		EnteredByAdminID:        adminIDPtr,
+		WaterTemperatureCelsius: req.WaterTemperatureCelsius,
+		TemperatureStatus:       strings.TrimSpace(req.TemperatureStatus),
+		SalinityPSU:             req.SalinityPSU,
+		VisibilityMeters:        req.VisibilityMeters,
+		CameraStationCode:       strings.TrimSpace(req.CameraStationCode),
+		RecordedAt:              recordedAt,
+	})
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, toTelemetryDTO(*rec))
+}
+
+func (h *Handler) handleListTelemetry(w http.ResponseWriter, r *http.Request) {
+	var zoneID *uuid.UUID
+	if rawZone := strings.TrimSpace(r.URL.Query().Get("zone_id")); rawZone != "" {
+		parsed, err := uuid.Parse(rawZone)
+		if err != nil {
+			httperr.BadRequest(w, r, "Invalid zone_id UUID", nil)
+			return
+		}
+		zoneID = &parsed
+	}
+
+	limit := int32(50)
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		if v, err := strconv.Atoi(rawLimit); err == nil && v > 0 && v <= 200 {
+			limit = int32(v)
+		}
+	}
+	offset := int32(0)
+	if rawOffset := strings.TrimSpace(r.URL.Query().Get("offset")); rawOffset != "" {
+		if v, err := strconv.Atoi(rawOffset); err == nil && v >= 0 {
+			offset = int32(v)
+		}
+	}
+
+	records, err := h.service.ListSubseaTelemetry(r.Context(), zoneID, limit, offset)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+
+	items := make([]telemetryDTO, len(records))
+	for i, rec := range records {
+		items[i] = toTelemetryDTO(rec)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 type createPayoutRequest struct {

@@ -203,6 +203,7 @@ type RecordMediaEvidenceInput struct {
 	ProjectID       uuid.UUID
 	SpiderFrameID   *uuid.UUID
 	CoralFragmentID *uuid.UUID
+	CompanyID       *uuid.UUID
 	MilestoneMonth  int32
 	MilestoneTitle  string
 	MediaURL        string
@@ -211,12 +212,35 @@ type RecordMediaEvidenceInput struct {
 	DepthMeters     decimal.Decimal
 	CapturedAt      time.Time
 	Notes           string
+	EXIFBytes       []byte
 }
 
-// RecordMediaEvidence stores milestone photo updates (months 1, 3, 6).
+// RecordMediaEvidence stores milestone photo updates (months 1, 3, 6) with optional GPS EXIF extraction.
 func (s *Service) RecordMediaEvidence(ctx context.Context, in RecordMediaEvidenceInput) (*store.MediaEvidences, error) {
 	if in.MilestoneMonth != 1 && in.MilestoneMonth != 3 && in.MilestoneMonth != 6 {
 		return nil, ErrInvalidMilestoneMonth
+	}
+
+	var exifMeta *EXIFMetadata
+	if len(in.EXIFBytes) > 0 {
+		if parsed, err := ExtractEXIFFromBytes(in.EXIFBytes); err == nil {
+			exifMeta = parsed
+		}
+	} else if in.Latitude.IsZero() && in.Longitude.IsZero() && in.MediaURL != "" {
+		if parsed, err := ExtractEXIFFromURL(ctx, in.MediaURL); err == nil {
+			exifMeta = parsed
+		}
+	}
+
+	lat := in.Latitude
+	lon := in.Longitude
+	if exifMeta != nil && exifMeta.HasGPS {
+		if lat.IsZero() && exifMeta.GPSLatitude != nil {
+			lat = decimal.NewFromFloat(*exifMeta.GPSLatitude).Round(7)
+		}
+		if lon.IsZero() && exifMeta.GPSLongitude != nil {
+			lon = decimal.NewFromFloat(*exifMeta.GPSLongitude).Round(7)
+		}
 	}
 
 	evID, _ := uuid.NewV7()
@@ -228,6 +252,10 @@ func (s *Service) RecordMediaEvidence(ctx context.Context, in RecordMediaEvidenc
 	if in.CoralFragmentID != nil {
 		fragID = pgtype.UUID{Bytes: *in.CoralFragmentID, Valid: true}
 	}
+	var compID pgtype.UUID
+	if in.CompanyID != nil {
+		compID = pgtype.UUID{Bytes: *in.CompanyID, Valid: true}
+	}
 
 	subtitle := fmt.Sprintf("Milestone Month %d Growth Update", in.MilestoneMonth)
 	if in.Notes != "" {
@@ -235,23 +263,24 @@ func (s *Service) RecordMediaEvidence(ctx context.Context, in RecordMediaEvidenc
 	}
 
 	ev, err := s.store.CreateMediaEvidence(ctx, store.CreateMediaEvidenceParams{
-		ID:                    evID,
-		ProjectID:             pgtype.UUID{Bytes: in.ProjectID, Valid: true},
-		SpiderFrameID:         frameID,
-		CoralFragmentID:       fragID,
-		CompanyID:             pgtype.UUID{Valid: false},
-		CapturedByOperatorID:  pgtype.UUID{Valid: false},
-		UploadedByAdminID:     pgtype.UUID{Valid: false},
-		MediaType:             store.EvidenceMediaTypePhoto,
-		MilestoneMonth:        pgtype.Int4{Int32: in.MilestoneMonth, Valid: true},
-		MilestoneTitle:        pgtype.Text{String: in.MilestoneTitle, Valid: true},
-		SubtitleMetrics:       pgtype.Text{String: subtitle, Valid: true},
-		MediaUrl:              in.MediaURL,
-		GpsLatitude:           decimalutil.ToNumeric(in.Latitude),
-		GpsLongitude:          decimalutil.ToNumeric(in.Longitude),
-		DepthMeters:           decimalutil.ToNumeric(in.DepthMeters),
-		IsVerifiedHealthy:     true,
-		CapturedAt:            pgtype.Timestamptz{Time: in.CapturedAt, Valid: true},
+		ID:                   evID,
+		ProjectID:            pgtype.UUID{Bytes: in.ProjectID, Valid: true},
+		SpiderFrameID:        frameID,
+		CoralFragmentID:      fragID,
+		CompanyID:            compID,
+		CapturedByOperatorID: pgtype.UUID{Valid: false},
+		UploadedByAdminID:    pgtype.UUID{Valid: false},
+		MediaType:            store.EvidenceMediaTypePhoto,
+		MilestoneMonth:       pgtype.Int4{Int32: in.MilestoneMonth, Valid: true},
+		MilestoneTitle:       pgtype.Text{String: in.MilestoneTitle, Valid: true},
+		SubtitleMetrics:      pgtype.Text{String: subtitle, Valid: true},
+		MediaUrl:             in.MediaURL,
+		GpsLatitude:          decimalutil.ToNumeric(lat),
+		GpsLongitude:         decimalutil.ToNumeric(lon),
+		DepthMeters:          decimalutil.ToNumeric(in.DepthMeters),
+		IsVerifiedHealthy:    true,
+		ExifMetadata:         exifMeta.MarshalJSONBytes(),
+		CapturedAt:           pgtype.Timestamptz{Time: in.CapturedAt, Valid: true},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to save media evidence: %w", err)
@@ -448,4 +477,100 @@ func (s *Service) DisbursePayout(ctx context.Context, payoutID uuid.UUID, extern
 		return nil, fmt.Errorf("failed to disburse operator payout: %w", err)
 	}
 	return &payout, nil
+}
+
+
+// RecordSubseaTelemetryInput defines marine sensor readings for a conservation zone or spider frame.
+type RecordSubseaTelemetryInput struct {
+	ZoneID                  uuid.UUID
+	SpiderFrameID           *uuid.UUID
+	RecordedByOperatorID    *uuid.UUID
+	EnteredByAdminID        *uuid.UUID
+	WaterTemperatureCelsius decimal.Decimal
+	TemperatureStatus       string
+	SalinityPSU             decimal.Decimal
+	VisibilityMeters        decimal.Decimal
+	CameraStationCode       string
+	RecordedAt              time.Time
+}
+
+// ClassifyWaterTemperature derives a thermal status classification for reef telemetry.
+func ClassifyWaterTemperature(tempC decimal.Decimal) string {
+	switch {
+	case tempC.LessThan(decimal.NewFromFloat(24.0)):
+		return "cool"
+	case tempC.LessThanOrEqual(decimal.NewFromFloat(29.5)):
+		return "optimal"
+	case tempC.LessThanOrEqual(decimal.NewFromFloat(31.0)):
+		return "elevated"
+	default:
+		return "bleaching_risk"
+	}
+}
+
+// RecordSubseaTelemetry persists an ocean sensor reading (temperature, salinity, visibility).
+func (s *Service) RecordSubseaTelemetry(ctx context.Context, in RecordSubseaTelemetryInput) (*store.SubseaTelemetryLogs, error) {
+	if in.ZoneID == uuid.Nil {
+		return nil, errors.New("zone_id is required")
+	}
+
+	id, _ := uuid.NewV7()
+	var frameID, opID, adminID pgtype.UUID
+	if in.SpiderFrameID != nil {
+		frameID = pgtype.UUID{Bytes: *in.SpiderFrameID, Valid: true}
+	}
+	if in.RecordedByOperatorID != nil {
+		opID = pgtype.UUID{Bytes: *in.RecordedByOperatorID, Valid: true}
+	}
+	if in.EnteredByAdminID != nil {
+		adminID = pgtype.UUID{Bytes: *in.EnteredByAdminID, Valid: true}
+	}
+
+	status := in.TemperatureStatus
+	if status == "" {
+		status = ClassifyWaterTemperature(in.WaterTemperatureCelsius)
+	}
+	recordedAt := in.RecordedAt
+	if recordedAt.IsZero() {
+		recordedAt = time.Now().UTC()
+	}
+
+	rec, err := s.store.CreateSubseaTelemetryLog(ctx, store.CreateSubseaTelemetryLogParams{
+		ID:                      id,
+		ZoneID:                  in.ZoneID,
+		SpiderFrameID:           frameID,
+		RecordedByOperatorID:    opID,
+		EnteredByAdminID:        adminID,
+		WaterTemperatureCelsius: decimalutil.ToNumeric(in.WaterTemperatureCelsius),
+		TemperatureStatus:       pgtype.Text{String: status, Valid: status != ""},
+		SalinityPsu:             decimalutil.ToNumeric(in.SalinityPSU),
+		VisibilityMeters:        decimalutil.ToNumeric(in.VisibilityMeters),
+		CameraStationCode:       pgtype.Text{String: in.CameraStationCode, Valid: in.CameraStationCode != ""},
+		RecordedAt:              pgtype.Timestamptz{Time: recordedAt, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to record subsea telemetry: %w", err)
+	}
+	return &rec, nil
+}
+
+// ListSubseaTelemetry returns marine sensor readings, optionally filtered by zone_id.
+func (s *Service) ListSubseaTelemetry(ctx context.Context, zoneID *uuid.UUID, limit, offset int32) ([]store.SubseaTelemetryLogs, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if zoneID != nil && *zoneID != uuid.Nil {
+		return s.store.ListSubseaTelemetryLogsByZone(ctx, store.ListSubseaTelemetryLogsByZoneParams{
+			ZoneID: *zoneID,
+			Limit:  limit,
+			Offset: offset,
+		})
+	}
+	return s.store.ListRecentSubseaTelemetryLogs(ctx, store.ListRecentSubseaTelemetryLogsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
 }
