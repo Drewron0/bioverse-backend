@@ -24,6 +24,12 @@ var (
 	ErrQuotaExhausted = errors.New("sponsored adoption quota is fully claimed")
 	// ErrPackageNotFound indicates B2B sponsorship package not found.
 	ErrPackageNotFound = errors.New("b2b package not found")
+	// ErrReportNotFound indicates ESG audit report not found for this company.
+	ErrReportNotFound = errors.New("esg audit report not found")
+	// ErrFrameNotOwnedByCompany indicates spider frame does not belong to the tenant company.
+	ErrFrameNotOwnedByCompany = errors.New("spider frame does not belong to this company")
+	// ErrServiceRequestNotFound indicates field service request not found.
+	ErrServiceRequestNotFound = errors.New("field service request not found")
 )
 
 // Service coordinates B2B corporate partnerships, contracts, quotas, and ESG compliance reporting.
@@ -277,13 +283,14 @@ func (s *Service) ListESGAuditReports(ctx context.Context, companyID uuid.UUID) 
 
 // CorporateDashboardDTO provides an overview of adoption targets and impact for corporate partners.
 type CorporateDashboardDTO struct {
-	CompanyID            string  `json:"company_id"`
-	LegalName            string  `json:"legal_name"`
-	AnnualFragmentTarget int32   `json:"annual_fragment_target"`
-	TotalSponsoredQuota  int32   `json:"total_sponsored_quota"`
-	UsedSponsoredQuota   int32   `json:"used_sponsored_quota"`
-	RemainingQuota       int32   `json:"remaining_quota"`
-	Pojk51ReadinessPct   float64 `json:"pojk51_readiness_pct"`
+	CompanyID            string          `json:"company_id"`
+	LegalName            string          `json:"legal_name"`
+	AnnualFragmentTarget int32           `json:"annual_fragment_target"`
+	TotalSponsoredQuota  int32           `json:"total_sponsored_quota"`
+	UsedSponsoredQuota   int32           `json:"used_sponsored_quota"`
+	RemainingQuota       int32           `json:"remaining_quota"`
+	Pojk51ReadinessPct   float64         `json:"pojk51_readiness_pct"`
+	SROI                 *SROIMetricsDTO `json:"sroi,omitempty"`
 }
 
 // GetMemberByUserID looks up the company membership for an authenticated user.
@@ -342,6 +349,8 @@ func (s *Service) GetCorporateDashboard(ctx context.Context, companyID uuid.UUID
 
 	readinessFloat, _ := readiness.Float64()
 
+	sroi, _ := s.CalculateSROI(ctx, companyID)
+
 	return &CorporateDashboardDTO{
 		CompanyID:            sum.CompanyID.String(),
 		LegalName:            sum.LegalName,
@@ -350,5 +359,351 @@ func (s *Service) GetCorporateDashboard(ctx context.Context, companyID uuid.UUID
 		UsedSponsoredQuota:   sum.UsedSponsoredQuota,
 		RemainingQuota:       remaining,
 		Pojk51ReadinessPct:   readinessFloat,
+		SROI:                 sroi,
 	}, nil
+}
+
+
+// ListESGMetrics returns biodiversity metrics for a company, optionally filtered by fiscal year.
+func (s *Service) ListESGMetrics(ctx context.Context, companyID uuid.UUID, fiscalYear *int32) ([]store.EsgBiodiversityMetrics, error) {
+	if fiscalYear != nil && *fiscalYear > 0 {
+		return s.store.ListESGMetricsByCompany(ctx, store.ListESGMetricsByCompanyParams{
+			CompanyID:  companyID,
+			FiscalYear: *fiscalYear,
+		})
+	}
+	return s.store.ListAllESGMetricsByCompany(ctx, companyID)
+}
+
+// BuildESGReportBundle gathers all company data required to render PDF, CSV, or ZIP ESG reports.
+func (s *Service) BuildESGReportBundle(ctx context.Context, companyID, reportID uuid.UUID) (*ESGReportBundle, error) {
+	comp, err := s.GetCompany(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+
+	rep, err := s.store.GetESGAuditReportByID(ctx, store.GetESGAuditReportByIDParams{
+		ID:        reportID,
+		CompanyID: companyID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrReportNotFound
+		}
+		return nil, err
+	}
+
+	dash, _ := s.GetCorporateDashboard(ctx, companyID)
+	sroi, _ := s.CalculateSROI(ctx, companyID)
+
+	metrics, err := s.store.ListESGMetricsByCompany(ctx, store.ListESGMetricsByCompanyParams{
+		CompanyID:  companyID,
+		FiscalYear: rep.FiscalYear,
+	})
+	if err != nil || len(metrics) == 0 {
+		metrics, _ = s.store.ListAllESGMetricsByCompany(ctx, companyID)
+	}
+
+	compUUID := pgtype.UUID{Bytes: companyID, Valid: true}
+	evidences, _ := s.store.ListMediaEvidencesByCompanyID(ctx, store.ListMediaEvidencesByCompanyIDParams{
+		CompanyID: compUUID,
+		Limit:     100,
+		Offset:    0,
+	})
+	telemetry, _ := s.store.ListSubseaTelemetryLogsByCompany(ctx, store.ListSubseaTelemetryLogsByCompanyParams{
+		CompanyID: compUUID,
+		Limit:     50,
+		Offset:    0,
+	})
+
+	return &ESGReportBundle{
+		Company:   *comp,
+		Report:    rep,
+		Dashboard: dash,
+		SROI:      sroi,
+		Metrics:   metrics,
+		Evidences: evidences,
+		Telemetry: telemetry,
+	}, nil
+}
+
+// VisualProofResponse aggregates company-scoped 4K photo evidences, GPS/EXIF data, subsea telemetry, and frames.
+type VisualProofResponse struct {
+	CompanyID uuid.UUID                   `json:"company_id"`
+	Frames    []store.SpiderFrames        `json:"frames"`
+	Evidences []store.MediaEvidences      `json:"evidences"`
+	Telemetry []store.SubseaTelemetryLogs `json:"telemetry"`
+}
+
+// GetVisualProof returns tenant-scoped visual proof photos, EXIF metadata, frames, and marine sensor telemetry.
+func (s *Service) GetVisualProof(ctx context.Context, companyID uuid.UUID, limit, offset int32) (*VisualProofResponse, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	compUUID := pgtype.UUID{Bytes: companyID, Valid: true}
+	frames, err := s.store.ListSpiderFramesByCompanyID(ctx, compUUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list company frames: %w", err)
+	}
+	evidences, err := s.store.ListMediaEvidencesByCompanyID(ctx, store.ListMediaEvidencesByCompanyIDParams{
+		CompanyID: compUUID,
+		Limit:     limit,
+		Offset:    offset,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list company media evidences: %w", err)
+	}
+	telemetry, err := s.store.ListSubseaTelemetryLogsByCompany(ctx, store.ListSubseaTelemetryLogsByCompanyParams{
+		CompanyID: compUUID,
+		Limit:     limit,
+		Offset:    offset,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list company telemetry: %w", err)
+	}
+
+	if frames == nil {
+		frames = []store.SpiderFrames{}
+	}
+	if evidences == nil {
+		evidences = []store.MediaEvidences{}
+	}
+	if telemetry == nil {
+		telemetry = []store.SubseaTelemetryLogs{}
+	}
+
+	return &VisualProofResponse{
+		CompanyID: companyID,
+		Frames:    frames,
+		Evidences: evidences,
+		Telemetry: telemetry,
+	}, nil
+}
+
+// BrandAssetsResponse bundles plaque 3D previews, cleaning logs, and corporate PR media assets.
+type BrandAssetsResponse struct {
+	CompanyID                    uuid.UUID                    `json:"company_id"`
+	LegalName                    string                       `json:"legal_name"`
+	VectorLogoURL                string                       `json:"vector_logo_url,omitempty"`
+	DefaultPlaqueInscriptionText string                       `json:"default_plaque_inscription_text,omitempty"`
+	Frames                       []store.SpiderFrames         `json:"frames"`
+	PRAssets                     []store.CorporatePrAssets    `json:"pr_assets"`
+	CleaningLogs                 []store.FieldServiceRequests `json:"cleaning_logs"`
+}
+
+// GetBrandAssets returns plaque metadata, cleaning history, and PR media assets for a corporate partner.
+func (s *Service) GetBrandAssets(ctx context.Context, companyID uuid.UUID) (*BrandAssetsResponse, error) {
+	comp, err := s.GetCompany(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+
+	compUUID := pgtype.UUID{Bytes: companyID, Valid: true}
+	frames, err := s.store.ListSpiderFramesByCompanyID(ctx, compUUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list frames: %w", err)
+	}
+	assets, err := s.store.ListCorporatePRAssetsByCompanyID(ctx, companyID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list PR assets: %w", err)
+	}
+	logs, err := s.store.ListFieldServiceRequestsByCompanyID(ctx, store.ListFieldServiceRequestsByCompanyIDParams{
+		CompanyID: companyID,
+		Limit:     50,
+		Offset:    0,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list plaque cleaning logs: %w", err)
+	}
+
+	if frames == nil {
+		frames = []store.SpiderFrames{}
+	}
+	if assets == nil {
+		assets = []store.CorporatePrAssets{}
+	}
+	if logs == nil {
+		logs = []store.FieldServiceRequests{}
+	}
+
+	return &BrandAssetsResponse{
+		CompanyID:                    comp.ID,
+		LegalName:                    comp.LegalName,
+		VectorLogoURL:                comp.VectorLogoUrl.String,
+		DefaultPlaqueInscriptionText: comp.DefaultPlaqueInscriptionText.String,
+		Frames:                       frames,
+		PRAssets:                     assets,
+		CleaningLogs:                 logs,
+	}, nil
+}
+
+// CreateServiceRequestInput defines a B2B request for diver cleaning, inspection, or plaque maintenance.
+type CreateServiceRequestInput struct {
+	SpiderFrameID uuid.UUID
+	RequestType   store.RequestType
+	AgreedFeeIDR  decimal.Decimal
+	ScheduledDate *time.Time
+}
+
+// CreateServiceRequest creates a field service request scoped to a frame owned by the company.
+func (s *Service) CreateServiceRequest(ctx context.Context, companyID, memberID uuid.UUID, in CreateServiceRequestInput) (*store.FieldServiceRequests, error) {
+	frames, err := s.store.ListSpiderFramesByCompanyID(ctx, pgtype.UUID{Bytes: companyID, Valid: true})
+	if err != nil {
+		return nil, fmt.Errorf("failed to verify frame ownership: %w", err)
+	}
+	owned := false
+	for _, f := range frames {
+		if f.ID == in.SpiderFrameID {
+			owned = true
+			break
+		}
+	}
+	if !owned {
+		return nil, ErrFrameNotOwnedByCompany
+	}
+
+	var schedDate pgtype.Date
+	if in.ScheduledDate != nil && !in.ScheduledDate.IsZero() {
+		schedDate = pgtype.Date{Time: *in.ScheduledDate, Valid: true}
+	}
+
+	reqID, _ := uuid.NewV7()
+	rec, err := s.store.CreateFieldServiceRequest(ctx, store.CreateFieldServiceRequestParams{
+		ID:                  reqID,
+		CompanyID:           companyID,
+		SpiderFrameID:       in.SpiderFrameID,
+		RequestedByMemberID: memberID,
+		RequestType:         in.RequestType,
+		Status:              store.RequestStatusRequested,
+		AgreedFeeIdr:        decimalutil.ToNumeric(in.AgreedFeeIDR),
+		ScheduledDate:       schedDate,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create service request: %w", err)
+	}
+	return &rec, nil
+}
+
+// ListServiceRequests lists plaque cleaning and maintenance service requests for a company.
+func (s *Service) ListServiceRequests(ctx context.Context, companyID uuid.UUID, limit, offset int32) ([]store.FieldServiceRequests, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	items, err := s.store.ListFieldServiceRequestsByCompanyID(ctx, store.ListFieldServiceRequestsByCompanyIDParams{
+		CompanyID: companyID,
+		Limit:     limit,
+		Offset:    offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.FieldServiceRequests{}
+	}
+	return items, nil
+}
+
+// CompleteServiceRequest marks a field service request completed and updates plaque cleaning status on the spider frame.
+func (s *Service) CompleteServiceRequest(ctx context.Context, requestID uuid.UUID, operatorID *uuid.UUID, resultMediaURL string) (*store.FieldServiceRequests, error) {
+	var opUUID pgtype.UUID
+	if operatorID != nil {
+		opUUID = pgtype.UUID{Bytes: *operatorID, Valid: true}
+	}
+	var mediaText pgtype.Text
+	if strings.TrimSpace(resultMediaURL) != "" {
+		mediaText = pgtype.Text{String: strings.TrimSpace(resultMediaURL), Valid: true}
+	}
+
+	var completed store.FieldServiceRequests
+	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		txStore := store.New(tx)
+		rec, err := txStore.CompleteFieldServiceRequest(ctx, store.CompleteFieldServiceRequestParams{
+			ID:                 requestID,
+			AssignedOperatorID: opUUID,
+			ResultMediaUrl:     mediaText,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrServiceRequestNotFound
+			}
+			return fmt.Errorf("failed to complete service request: %w", err)
+		}
+		completed = rec
+
+		if rec.RequestType == store.RequestTypeDiverCleaning || rec.RequestType == store.RequestTypePlaqueMaintenance {
+			if err := txStore.UpdateSpiderFrameCleaningStatus(ctx, rec.SpiderFrameID); err != nil {
+				return fmt.Errorf("failed to update frame cleaning status: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &completed, nil
+}
+
+// UpdateCompanySettingsInput holds optional partial updates for B2B corporate settings.
+type UpdateCompanySettingsInput struct {
+	MandatoryFramework            *string
+	BiodiversityStandard          *string
+	ReportingFrequency            *string
+	ExportFormat                  *string
+	ExternalAuditorDirectAccess   *bool
+	AnnualFragmentTarget          *int32
+	TargetSROIRatio               *decimal.Decimal
+	DefaultPlaqueInscriptionText  *string
+	PublicTransparencyFeedEnabled *bool
+	SendMonthlyCleaningCert       *bool
+}
+
+// UpdateCompanySettings updates corporate ESG reporting and plaque settings for the tenant company.
+func (s *Service) UpdateCompanySettings(ctx context.Context, companyID uuid.UUID, in UpdateCompanySettingsInput) (*store.Companies, error) {
+	params := store.UpdateCompanySettingsParams{ID: companyID}
+	if in.MandatoryFramework != nil {
+		params.MandatoryFramework = pgtype.Text{String: strings.TrimSpace(*in.MandatoryFramework), Valid: true}
+	}
+	if in.BiodiversityStandard != nil {
+		params.BiodiversityStandard = pgtype.Text{String: strings.TrimSpace(*in.BiodiversityStandard), Valid: true}
+	}
+	if in.ReportingFrequency != nil {
+		params.ReportingFrequency = pgtype.Text{String: strings.TrimSpace(*in.ReportingFrequency), Valid: true}
+	}
+	if in.ExportFormat != nil {
+		params.ExportFormat = pgtype.Text{String: strings.TrimSpace(*in.ExportFormat), Valid: true}
+	}
+	if in.ExternalAuditorDirectAccess != nil {
+		params.ExternalAuditorDirectAccess = pgtype.Bool{Bool: *in.ExternalAuditorDirectAccess, Valid: true}
+	}
+	if in.AnnualFragmentTarget != nil {
+		params.AnnualFragmentTarget = pgtype.Int4{Int32: *in.AnnualFragmentTarget, Valid: true}
+	}
+	if in.TargetSROIRatio != nil {
+		params.TargetSroiRatio = decimalutil.ToNumeric(*in.TargetSROIRatio)
+	}
+	if in.DefaultPlaqueInscriptionText != nil {
+		params.DefaultPlaqueInscriptionText = pgtype.Text{String: strings.TrimSpace(*in.DefaultPlaqueInscriptionText), Valid: true}
+	}
+	if in.PublicTransparencyFeedEnabled != nil {
+		params.PublicTransparencyFeedEnabled = pgtype.Bool{Bool: *in.PublicTransparencyFeedEnabled, Valid: true}
+	}
+	if in.SendMonthlyCleaningCert != nil {
+		params.SendMonthlyCleaningCert = pgtype.Bool{Bool: *in.SendMonthlyCleaningCert, Valid: true}
+	}
+
+	comp, err := s.store.UpdateCompanySettings(ctx, params)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrCompanyNotFound
+		}
+		return nil, fmt.Errorf("failed to update company settings: %w", err)
+	}
+	return &comp, nil
 }

@@ -767,3 +767,477 @@ func (q *Queries) ListESGMetricsByCompany(ctx context.Context, arg ListESGMetric
 	}
 	return items, nil
 }
+
+
+const getCompanySROIAggregates = `-- name: GetCompanySROIAggregates :one
+SELECT
+    c.id AS company_id,
+    c.target_sroi_ratio,
+    c.baseline_survival_benchmark,
+    COALESCE((SELECT SUM(bc.contract_value) FROM b2b_contracts bc WHERE bc.company_id = c.id AND bc.status = 'active'), 0)::numeric AS total_investment_usd,
+    COALESCE((SELECT SUM(sf.fragments_planted) FROM spider_frames sf WHERE sf.company_id = c.id), 0)::int AS frames_fragments_planted,
+    COALESCE((SELECT COUNT(*) FROM spider_frames sf WHERE sf.company_id = c.id AND sf.is_active = true), 0)::int AS active_frames_count,
+    COALESCE((SELECT SUM(saq.used_quota) FROM sponsored_adoption_quotas saq WHERE saq.company_id = c.id), 0)::int AS used_sponsored_quota
+FROM companies c
+WHERE c.id = $1
+`
+
+type GetCompanySROIAggregatesRow struct {
+	CompanyID                 uuid.UUID      `json:"company_id"`
+	TargetSroiRatio           pgtype.Numeric `json:"target_sroi_ratio"`
+	BaselineSurvivalBenchmark pgtype.Numeric `json:"baseline_survival_benchmark"`
+	TotalInvestmentUsd        pgtype.Numeric `json:"total_investment_usd"`
+	FramesFragmentsPlanted    int32          `json:"frames_fragments_planted"`
+	ActiveFramesCount         int32          `json:"active_frames_count"`
+	UsedSponsoredQuota        int32          `json:"used_sponsored_quota"`
+}
+
+func (q *Queries) GetCompanySROIAggregates(ctx context.Context, id uuid.UUID) (GetCompanySROIAggregatesRow, error) {
+	row := q.db.QueryRow(ctx, getCompanySROIAggregates, id)
+	var i GetCompanySROIAggregatesRow
+	err := row.Scan(
+		&i.CompanyID,
+		&i.TargetSroiRatio,
+		&i.BaselineSurvivalBenchmark,
+		&i.TotalInvestmentUsd,
+		&i.FramesFragmentsPlanted,
+		&i.ActiveFramesCount,
+		&i.UsedSponsoredQuota,
+	)
+	return i, err
+}
+
+const listAllESGMetricsByCompany = `-- name: ListAllESGMetricsByCompany :many
+SELECT id, company_id, fiscal_year, fiscal_quarter, indicator_name, unit, baseline_value, current_value, target_value, variance_percentage, status, created_at
+FROM esg_biodiversity_metrics
+WHERE company_id = $1
+ORDER BY fiscal_year DESC, fiscal_quarter DESC, indicator_name ASC
+`
+
+func (q *Queries) ListAllESGMetricsByCompany(ctx context.Context, companyID uuid.UUID) ([]EsgBiodiversityMetrics, error) {
+	rows, err := q.db.Query(ctx, listAllESGMetricsByCompany, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EsgBiodiversityMetrics
+	for rows.Next() {
+		var i EsgBiodiversityMetrics
+		if err := rows.Scan(
+			&i.ID,
+			&i.CompanyID,
+			&i.FiscalYear,
+			&i.FiscalQuarter,
+			&i.IndicatorName,
+			&i.Unit,
+			&i.BaselineValue,
+			&i.CurrentValue,
+			&i.TargetValue,
+			&i.VariancePercentage,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getESGAuditReportByID = `-- name: GetESGAuditReportByID :one
+SELECT id, company_id, generated_by_member_id, title, fiscal_year, fiscal_quarter, reporting_period_label, pojk51_readiness_pct, gri_criteria_met, assurance_grade, chapter_pdf_url, raw_dataset_csv_url, visual_annex_zip_url, auditor_status, created_at
+FROM esg_audit_reports
+WHERE id = $1 AND company_id = $2
+LIMIT 1
+`
+
+type GetESGAuditReportByIDParams struct {
+	ID        uuid.UUID `json:"id"`
+	CompanyID uuid.UUID `json:"company_id"`
+}
+
+func (q *Queries) GetESGAuditReportByID(ctx context.Context, arg GetESGAuditReportByIDParams) (EsgAuditReports, error) {
+	row := q.db.QueryRow(ctx, getESGAuditReportByID, arg.ID, arg.CompanyID)
+	var i EsgAuditReports
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.GeneratedByMemberID,
+		&i.Title,
+		&i.FiscalYear,
+		&i.FiscalQuarter,
+		&i.ReportingPeriodLabel,
+		&i.Pojk51ReadinessPct,
+		&i.GriCriteriaMet,
+		&i.AssuranceGrade,
+		&i.ChapterPdfUrl,
+		&i.RawDatasetCsvUrl,
+		&i.VisualAnnexZipUrl,
+		&i.AuditorStatus,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listMediaEvidencesByCompanyID = `-- name: ListMediaEvidencesByCompanyID :many
+SELECT DISTINCT me.id, me.project_id, me.spider_frame_id, me.coral_fragment_id, me.company_id, me.captured_by_operator_id, me.verified_by_operator_id, me.uploaded_by_admin_id, me.media_type, me.milestone_month, me.milestone_title, me.subtitle_metrics, me.media_url, me.raw_archive_url, me.gps_latitude, me.gps_longitude, me.depth_meters, me.is_verified_healthy, me.cv_model_version, me.cv_confidence_score, me.cv_raw_response, me.exif_metadata, me.captured_at, me.created_at
+FROM media_evidences me
+LEFT JOIN spider_frames sf ON me.spider_frame_id = sf.id
+WHERE me.company_id = $1 OR sf.company_id = $1
+ORDER BY me.captured_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListMediaEvidencesByCompanyIDParams struct {
+	CompanyID pgtype.UUID `json:"company_id"`
+	Limit     int32       `json:"limit"`
+	Offset    int32       `json:"offset"`
+}
+
+func (q *Queries) ListMediaEvidencesByCompanyID(ctx context.Context, arg ListMediaEvidencesByCompanyIDParams) ([]MediaEvidences, error) {
+	rows, err := q.db.Query(ctx, listMediaEvidencesByCompanyID, arg.CompanyID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MediaEvidences
+	for rows.Next() {
+		var i MediaEvidences
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SpiderFrameID,
+			&i.CoralFragmentID,
+			&i.CompanyID,
+			&i.CapturedByOperatorID,
+			&i.VerifiedByOperatorID,
+			&i.UploadedByAdminID,
+			&i.MediaType,
+			&i.MilestoneMonth,
+			&i.MilestoneTitle,
+			&i.SubtitleMetrics,
+			&i.MediaUrl,
+			&i.RawArchiveUrl,
+			&i.GpsLatitude,
+			&i.GpsLongitude,
+			&i.DepthMeters,
+			&i.IsVerifiedHealthy,
+			&i.CvModelVersion,
+			&i.CvConfidenceScore,
+			&i.CvRawResponse,
+			&i.ExifMetadata,
+			&i.CapturedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSpiderFramesByCompanyID = `-- name: ListSpiderFramesByCompanyID :many
+SELECT id, frame_code, company_id, sponsorship_invoice_id, zone_id, depth_meters, latitude, longitude, max_capacity_fragments, fragments_planted, physical_health_status, plaque_inscription_text, plaque_material, plaque_dimensions, plaque_3d_preview_url, biofouling_status, last_cleaned_at, next_maintenance_at, deployed_at, is_active, created_at
+FROM spider_frames
+WHERE company_id = $1
+ORDER BY frame_code ASC
+`
+
+func (q *Queries) ListSpiderFramesByCompanyID(ctx context.Context, companyID pgtype.UUID) ([]SpiderFrames, error) {
+	rows, err := q.db.Query(ctx, listSpiderFramesByCompanyID, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpiderFrames
+	for rows.Next() {
+		var i SpiderFrames
+		if err := rows.Scan(
+			&i.ID,
+			&i.FrameCode,
+			&i.CompanyID,
+			&i.SponsorshipInvoiceID,
+			&i.ZoneID,
+			&i.DepthMeters,
+			&i.Latitude,
+			&i.Longitude,
+			&i.MaxCapacityFragments,
+			&i.FragmentsPlanted,
+			&i.PhysicalHealthStatus,
+			&i.PlaqueInscriptionText,
+			&i.PlaqueMaterial,
+			&i.PlaqueDimensions,
+			&i.Plaque3dPreviewUrl,
+			&i.BiofoulingStatus,
+			&i.LastCleanedAt,
+			&i.NextMaintenanceAt,
+			&i.DeployedAt,
+			&i.IsActive,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCorporatePRAssetsByCompanyID = `-- name: ListCorporatePRAssetsByCompanyID :many
+SELECT id, company_id, spider_frame_id, asset_category, title, file_format, file_url, created_at
+FROM corporate_pr_assets
+WHERE company_id = $1
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListCorporatePRAssetsByCompanyID(ctx context.Context, companyID uuid.UUID) ([]CorporatePrAssets, error) {
+	rows, err := q.db.Query(ctx, listCorporatePRAssetsByCompanyID, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CorporatePrAssets
+	for rows.Next() {
+		var i CorporatePrAssets
+		if err := rows.Scan(
+			&i.ID,
+			&i.CompanyID,
+			&i.SpiderFrameID,
+			&i.AssetCategory,
+			&i.Title,
+			&i.FileFormat,
+			&i.FileUrl,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const createFieldServiceRequest = `-- name: CreateFieldServiceRequest :one
+INSERT INTO field_service_requests (
+    id, company_id, spider_frame_id, requested_by_member_id,
+    request_type, status, agreed_fee_idr, scheduled_date
+) VALUES (
+    $1, $2, $3, $4,
+    $5, $6, $7, $8
+) RETURNING id, company_id, spider_frame_id, requested_by_member_id, assigned_operator_id, request_type, status, agreed_fee_idr, scheduled_date, completed_at, result_media_url, created_at
+`
+
+type CreateFieldServiceRequestParams struct {
+	ID                  uuid.UUID      `json:"id"`
+	CompanyID           uuid.UUID      `json:"company_id"`
+	SpiderFrameID       uuid.UUID      `json:"spider_frame_id"`
+	RequestedByMemberID uuid.UUID      `json:"requested_by_member_id"`
+	RequestType         RequestType    `json:"request_type"`
+	Status              RequestStatus  `json:"status"`
+	AgreedFeeIdr        pgtype.Numeric `json:"agreed_fee_idr"`
+	ScheduledDate       pgtype.Date    `json:"scheduled_date"`
+}
+
+func (q *Queries) CreateFieldServiceRequest(ctx context.Context, arg CreateFieldServiceRequestParams) (FieldServiceRequests, error) {
+	row := q.db.QueryRow(ctx, createFieldServiceRequest,
+		arg.ID,
+		arg.CompanyID,
+		arg.SpiderFrameID,
+		arg.RequestedByMemberID,
+		arg.RequestType,
+		arg.Status,
+		arg.AgreedFeeIdr,
+		arg.ScheduledDate,
+	)
+	var i FieldServiceRequests
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.SpiderFrameID,
+		&i.RequestedByMemberID,
+		&i.AssignedOperatorID,
+		&i.RequestType,
+		&i.Status,
+		&i.AgreedFeeIdr,
+		&i.ScheduledDate,
+		&i.CompletedAt,
+		&i.ResultMediaUrl,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listFieldServiceRequestsByCompanyID = `-- name: ListFieldServiceRequestsByCompanyID :many
+SELECT id, company_id, spider_frame_id, requested_by_member_id, assigned_operator_id, request_type, status, agreed_fee_idr, scheduled_date, completed_at, result_media_url, created_at
+FROM field_service_requests
+WHERE company_id = $1
+ORDER BY created_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListFieldServiceRequestsByCompanyIDParams struct {
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+func (q *Queries) ListFieldServiceRequestsByCompanyID(ctx context.Context, arg ListFieldServiceRequestsByCompanyIDParams) ([]FieldServiceRequests, error) {
+	rows, err := q.db.Query(ctx, listFieldServiceRequestsByCompanyID, arg.CompanyID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldServiceRequests
+	for rows.Next() {
+		var i FieldServiceRequests
+		if err := rows.Scan(
+			&i.ID,
+			&i.CompanyID,
+			&i.SpiderFrameID,
+			&i.RequestedByMemberID,
+			&i.AssignedOperatorID,
+			&i.RequestType,
+			&i.Status,
+			&i.AgreedFeeIdr,
+			&i.ScheduledDate,
+			&i.CompletedAt,
+			&i.ResultMediaUrl,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const completeFieldServiceRequest = `-- name: CompleteFieldServiceRequest :one
+UPDATE field_service_requests
+SET status = 'completed',
+    assigned_operator_id = COALESCE($2, assigned_operator_id),
+    result_media_url = COALESCE($3, result_media_url),
+    completed_at = NOW()
+WHERE id = $1
+RETURNING id, company_id, spider_frame_id, requested_by_member_id, assigned_operator_id, request_type, status, agreed_fee_idr, scheduled_date, completed_at, result_media_url, created_at
+`
+
+type CompleteFieldServiceRequestParams struct {
+	ID                 uuid.UUID   `json:"id"`
+	AssignedOperatorID pgtype.UUID `json:"assigned_operator_id"`
+	ResultMediaUrl     pgtype.Text `json:"result_media_url"`
+}
+
+func (q *Queries) CompleteFieldServiceRequest(ctx context.Context, arg CompleteFieldServiceRequestParams) (FieldServiceRequests, error) {
+	row := q.db.QueryRow(ctx, completeFieldServiceRequest, arg.ID, arg.AssignedOperatorID, arg.ResultMediaUrl)
+	var i FieldServiceRequests
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.SpiderFrameID,
+		&i.RequestedByMemberID,
+		&i.AssignedOperatorID,
+		&i.RequestType,
+		&i.Status,
+		&i.AgreedFeeIdr,
+		&i.ScheduledDate,
+		&i.CompletedAt,
+		&i.ResultMediaUrl,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateSpiderFrameCleaningStatus = `-- name: UpdateSpiderFrameCleaningStatus :exec
+UPDATE spider_frames
+SET last_cleaned_at = CURRENT_DATE,
+    next_maintenance_at = (CURRENT_DATE + INTERVAL '30 days')::date,
+    biofouling_status = 'clean'
+WHERE id = $1
+`
+
+func (q *Queries) UpdateSpiderFrameCleaningStatus(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, updateSpiderFrameCleaningStatus, id)
+	return err
+}
+
+const updateCompanySettings = `-- name: UpdateCompanySettings :one
+UPDATE companies
+SET mandatory_framework = COALESCE($2, mandatory_framework),
+    biodiversity_standard = COALESCE($3, biodiversity_standard),
+    reporting_frequency = COALESCE($4, reporting_frequency),
+    export_format = COALESCE($5, export_format),
+    external_auditor_direct_access = COALESCE($6, external_auditor_direct_access),
+    annual_fragment_target = COALESCE($7, annual_fragment_target),
+    target_sroi_ratio = COALESCE($8, target_sroi_ratio),
+    default_plaque_inscription_text = COALESCE($9, default_plaque_inscription_text),
+    public_transparency_feed_enabled = COALESCE($10, public_transparency_feed_enabled),
+    send_monthly_cleaning_cert = COALESCE($11, send_monthly_cleaning_cert)
+WHERE id = $1
+RETURNING id, legal_name, idx_ojk_ticker, vector_logo_url, pic_name, work_email, contact_phone, mandatory_framework, biodiversity_standard, reporting_frequency, export_format, external_auditor_direct_access, annual_fragment_target, baseline_survival_benchmark, target_sroi_ratio, default_plaque_inscription_text, public_transparency_feed_enabled, send_monthly_cleaning_cert, created_at
+`
+
+type UpdateCompanySettingsParams struct {
+	ID                            uuid.UUID      `json:"id"`
+	MandatoryFramework            pgtype.Text    `json:"mandatory_framework"`
+	BiodiversityStandard          pgtype.Text    `json:"biodiversity_standard"`
+	ReportingFrequency            pgtype.Text    `json:"reporting_frequency"`
+	ExportFormat                  pgtype.Text    `json:"export_format"`
+	ExternalAuditorDirectAccess   pgtype.Bool    `json:"external_auditor_direct_access"`
+	AnnualFragmentTarget          pgtype.Int4    `json:"annual_fragment_target"`
+	TargetSroiRatio               pgtype.Numeric `json:"target_sroi_ratio"`
+	DefaultPlaqueInscriptionText  pgtype.Text    `json:"default_plaque_inscription_text"`
+	PublicTransparencyFeedEnabled pgtype.Bool    `json:"public_transparency_feed_enabled"`
+	SendMonthlyCleaningCert       pgtype.Bool    `json:"send_monthly_cleaning_cert"`
+}
+
+func (q *Queries) UpdateCompanySettings(ctx context.Context, arg UpdateCompanySettingsParams) (Companies, error) {
+	row := q.db.QueryRow(ctx, updateCompanySettings,
+		arg.ID,
+		arg.MandatoryFramework,
+		arg.BiodiversityStandard,
+		arg.ReportingFrequency,
+		arg.ExportFormat,
+		arg.ExternalAuditorDirectAccess,
+		arg.AnnualFragmentTarget,
+		arg.TargetSroiRatio,
+		arg.DefaultPlaqueInscriptionText,
+		arg.PublicTransparencyFeedEnabled,
+		arg.SendMonthlyCleaningCert,
+	)
+	var i Companies
+	err := row.Scan(
+		&i.ID,
+		&i.LegalName,
+		&i.IdxOjkTicker,
+		&i.VectorLogoUrl,
+		&i.PicName,
+		&i.WorkEmail,
+		&i.ContactPhone,
+		&i.MandatoryFramework,
+		&i.BiodiversityStandard,
+		&i.ReportingFrequency,
+		&i.ExportFormat,
+		&i.ExternalAuditorDirectAccess,
+		&i.AnnualFragmentTarget,
+		&i.BaselineSurvivalBenchmark,
+		&i.TargetSroiRatio,
+		&i.DefaultPlaqueInscriptionText,
+		&i.PublicTransparencyFeedEnabled,
+		&i.SendMonthlyCleaningCert,
+		&i.CreatedAt,
+	)
+	return i, err
+}

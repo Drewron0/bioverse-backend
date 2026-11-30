@@ -120,3 +120,90 @@ FROM companies c
 LEFT JOIN sponsored_adoption_quotas saq ON c.id = saq.company_id
 WHERE c.id = $1
 GROUP BY c.id, c.legal_name, c.annual_fragment_target;
+
+
+-- name: GetCompanySROIAggregates :one
+SELECT
+    c.id AS company_id,
+    c.target_sroi_ratio,
+    c.baseline_survival_benchmark,
+    COALESCE((SELECT SUM(bc.contract_value) FROM b2b_contracts bc WHERE bc.company_id = c.id AND bc.status = 'active'), 0)::numeric AS total_investment_usd,
+    COALESCE((SELECT SUM(sf.fragments_planted) FROM spider_frames sf WHERE sf.company_id = c.id), 0)::int AS frames_fragments_planted,
+    COALESCE((SELECT COUNT(*) FROM spider_frames sf WHERE sf.company_id = c.id AND sf.is_active = true), 0)::int AS active_frames_count,
+    COALESCE((SELECT SUM(saq.used_quota) FROM sponsored_adoption_quotas saq WHERE saq.company_id = c.id), 0)::int AS used_sponsored_quota
+FROM companies c
+WHERE c.id = $1;
+
+-- name: ListAllESGMetricsByCompany :many
+SELECT * FROM esg_biodiversity_metrics
+WHERE company_id = $1
+ORDER BY fiscal_year DESC, fiscal_quarter DESC, indicator_name ASC;
+
+-- name: GetESGAuditReportByID :one
+SELECT * FROM esg_audit_reports
+WHERE id = $1 AND company_id = $2
+LIMIT 1;
+
+-- name: ListMediaEvidencesByCompanyID :many
+SELECT DISTINCT me.*
+FROM media_evidences me
+LEFT JOIN spider_frames sf ON me.spider_frame_id = sf.id
+WHERE me.company_id = $1 OR sf.company_id = $1
+ORDER BY me.captured_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: ListSpiderFramesByCompanyID :many
+SELECT * FROM spider_frames
+WHERE company_id = $1
+ORDER BY frame_code ASC;
+
+-- name: ListCorporatePRAssetsByCompanyID :many
+SELECT * FROM corporate_pr_assets
+WHERE company_id = $1
+ORDER BY created_at DESC;
+
+-- name: CreateFieldServiceRequest :one
+INSERT INTO field_service_requests (
+    id, company_id, spider_frame_id, requested_by_member_id,
+    request_type, status, agreed_fee_idr, scheduled_date
+) VALUES (
+    $1, $2, $3, $4,
+    $5, $6, $7, $8
+) RETURNING *;
+
+-- name: ListFieldServiceRequestsByCompanyID :many
+SELECT * FROM field_service_requests
+WHERE company_id = $1
+ORDER BY created_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: CompleteFieldServiceRequest :one
+UPDATE field_service_requests
+SET status = 'completed',
+    assigned_operator_id = COALESCE(sqlc.narg('assigned_operator_id'), assigned_operator_id),
+    result_media_url = COALESCE(sqlc.narg('result_media_url'), result_media_url),
+    completed_at = NOW()
+WHERE id = $1
+RETURNING *;
+
+-- name: UpdateSpiderFrameCleaningStatus :exec
+UPDATE spider_frames
+SET last_cleaned_at = CURRENT_DATE,
+    next_maintenance_at = (CURRENT_DATE + INTERVAL '30 days')::date,
+    biofouling_status = 'clean'
+WHERE id = $1;
+
+-- name: UpdateCompanySettings :one
+UPDATE companies
+SET mandatory_framework = COALESCE(sqlc.narg('mandatory_framework'), mandatory_framework),
+    biodiversity_standard = COALESCE(sqlc.narg('biodiversity_standard'), biodiversity_standard),
+    reporting_frequency = COALESCE(sqlc.narg('reporting_frequency'), reporting_frequency),
+    export_format = COALESCE(sqlc.narg('export_format'), export_format),
+    external_auditor_direct_access = COALESCE(sqlc.narg('external_auditor_direct_access'), external_auditor_direct_access),
+    annual_fragment_target = COALESCE(sqlc.narg('annual_fragment_target'), annual_fragment_target),
+    target_sroi_ratio = COALESCE(sqlc.narg('target_sroi_ratio'), target_sroi_ratio),
+    default_plaque_inscription_text = COALESCE(sqlc.narg('default_plaque_inscription_text'), default_plaque_inscription_text),
+    public_transparency_feed_enabled = COALESCE(sqlc.narg('public_transparency_feed_enabled'), public_transparency_feed_enabled),
+    send_monthly_cleaning_cert = COALESCE(sqlc.narg('send_monthly_cleaning_cert'), send_monthly_cleaning_cert)
+WHERE id = $1
+RETURNING *;
