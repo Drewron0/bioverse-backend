@@ -54,3 +54,19 @@ func TestB2BRBACMatrix(t *testing.T) {
 		})
 	}
 }
+
+
+func TestCanSignOffESGReport(t *testing.T) {
+	if !CanSignOffESGReport(&store.CompanyMembers{Role: store.B2bRoleCorporateAdmin, Permission: store.B2bPermissionAdmin, IsAccepted: true}) {
+		t.Errorf("expected corporate_admin/admin to sign off ESG report")
+	}
+	if !CanSignOffESGReport(&store.CompanyMembers{Role: store.B2bRoleEsgManager, Permission: store.B2bPermissionSignOff, IsAccepted: true}) {
+		t.Errorf("expected esg_manager/sign_off to sign off ESG report")
+	}
+	if CanSignOffESGReport(&store.CompanyMembers{Role: store.B2bRoleExternalAuditor, Permission: store.B2bPermissionSignOff, IsAccepted: true}) {
+		t.Errorf("external_auditor must remain read-only")
+	}
+	if CanSignOffESGReport(&store.CompanyMembers{Role: store.B2bRoleViewer, Permission: store.B2bPermissionViewOnly, IsAccepted: true}) {
+		t.Errorf("viewer must not sign off ESG report")
+	}
+}

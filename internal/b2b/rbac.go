@@ -68,3 +68,15 @@ func CanManageCompanySettings(m *store.CompanyMembers) bool {
 	}
 	return m.Role == store.B2bRoleCorporateAdmin && (m.Permission == store.B2bPermissionAdmin || m.Permission == store.B2bPermissionEdit)
 }
+
+
+// CanSignOffESGReport permits corporate_admin or esg_manager with sign_off/admin permission to update report audit status.
+func CanSignOffESGReport(m *store.CompanyMembers) bool {
+	if isReadOnlyMember(m) {
+		return false
+	}
+	if m.Role != store.B2bRoleCorporateAdmin && m.Role != store.B2bRoleEsgManager {
+		return false
+	}
+	return m.Permission == store.B2bPermissionSignOff || m.Permission == store.B2bPermissionAdmin
+}

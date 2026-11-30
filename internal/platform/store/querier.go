@@ -28,6 +28,7 @@ type Querier interface {
 	CreateConservationProject(ctx context.Context, arg CreateConservationProjectParams) (ConservationProjects, error)
 	CreateConservationZone(ctx context.Context, arg CreateConservationZoneParams) (ConservationZones, error)
 	CreateCoralFragment(ctx context.Context, arg CreateCoralFragmentParams) (CreateCoralFragmentRow, error)
+	CreateCorporatePRAsset(ctx context.Context, arg CreateCorporatePRAssetParams) (CorporatePrAssets, error)
 	CreateDigitalProduct(ctx context.Context, arg CreateDigitalProductParams) (DigitalProducts, error)
 	CreateDonation(ctx context.Context, arg CreateDonationParams) (Donations, error)
 	CreateDonationSubscription(ctx context.Context, arg CreateDonationSubscriptionParams) (DonationSubscriptions, error)
@@ -184,11 +185,13 @@ type Querier interface {
 	UpdateConservationZone(ctx context.Context, arg UpdateConservationZoneParams) (ConservationZones, error)
 	UpdateDigitalProduct(ctx context.Context, arg UpdateDigitalProductParams) (DigitalProducts, error)
 	UpdateDonationPaymentStatus(ctx context.Context, arg UpdateDonationPaymentStatusParams) (Donations, error)
+	UpdateESGAuditReportStatus(ctx context.Context, arg UpdateESGAuditReportStatusParams) (EsgAuditReports, error)
 	UpdateMission(ctx context.Context, arg UpdateMissionParams) (EcoMissions, error)
 	UpdateMissionSubmissionStatus(ctx context.Context, arg UpdateMissionSubmissionStatusParams) (UserMissionSubmissions, error)
 	UpdateNewsArticle(ctx context.Context, arg UpdateNewsArticleParams) (NewsArticles, error)
 	UpdateOperatorPayoutStatus(ctx context.Context, arg UpdateOperatorPayoutStatusParams) (OperatorPayouts, error)
 	UpdateSpiderFrameCleaningStatus(ctx context.Context, id uuid.UUID) error
+	UpdateSpiderFramePlaque(ctx context.Context, arg UpdateSpiderFramePlaqueParams) (SpiderFrames, error)
 	UpdateSubscriptionPlan(ctx context.Context, arg UpdateSubscriptionPlanParams) (SubscriptionPlans, error)
 	UpdateSubscriptionStatus(ctx context.Context, arg UpdateSubscriptionStatusParams) (DonationSubscriptions, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error

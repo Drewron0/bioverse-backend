@@ -49,6 +49,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware, userMiddleware f
 		protected.Post("/v1/admin/b2b/companies/{id}/esg/metrics", h.handleRecordESGMetric)
 		protected.Post("/v1/admin/b2b/companies/{id}/esg/reports", h.handleGenerateESGReport)
 		protected.Get("/v1/admin/b2b/companies/{id}/esg/reports", h.handleListESGReports)
+		protected.Patch("/v1/admin/b2b/reports/{id}/auditor-status", h.handleAdminUpdateReportStatus)
+		protected.Post("/v1/admin/b2b/companies/{id}/pr-assets", h.handleAdminCreatePRAsset)
 		protected.Post("/v1/admin/b2b/service-requests/{id}/complete", h.handleAdminCompleteServiceRequest)
 	})
 
@@ -65,10 +67,12 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware, userMiddleware f
 		portal.Get("/v1/b2b/reports", h.handleListClientReports)
 		portal.Post("/v1/b2b/reports/generate", h.handleGenerateClientReport)
 		portal.Get("/v1/b2b/reports/{id}/download", h.handleDownloadClientReport)
+		portal.Patch("/v1/b2b/reports/{id}/auditor-status", h.handleClientUpdateReportStatus)
 		portal.Get("/v1/b2b/visual-proof", h.handleGetClientVisualProof)
 		portal.Get("/v1/b2b/surveys", h.handleListClientSurveys)
 		portal.Get("/v1/b2b/media-archive.zip", h.handleDownloadClientMediaArchive)
 		portal.Get("/v1/b2b/brand-assets", h.handleGetClientBrandAssets)
+		portal.Patch("/v1/b2b/frames/{id}/plaque", h.handleUpdateClientFramePlaque)
 		portal.Get("/v1/b2b/pr-kit", h.handleDownloadClientPRKit)
 		portal.Get("/v1/b2b/service-requests", h.handleListClientServiceRequests)
 		portal.Post("/v1/b2b/service-requests", h.handleCreateClientServiceRequest)
@@ -1184,4 +1188,172 @@ func (h *Handler) handleAdminMarkInvoicePaid(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, inv)
+}
+
+
+type createPRAssetRequest struct {
+	SpiderFrameID *uuid.UUID `json:"spider_frame_id,omitempty"`
+	AssetCategory string     `json:"asset_category"`
+	Title         string     `json:"title"`
+	FileFormat    string     `json:"file_format"`
+	FileURL       string     `json:"file_url"`
+}
+
+func (h *Handler) handleAdminCreatePRAsset(w http.ResponseWriter, r *http.Request) {
+	compID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid company UUID", nil)
+		return
+	}
+	var req createPRAssetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if strings.TrimSpace(req.AssetCategory) == "" || strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.FileFormat) == "" || strings.TrimSpace(req.FileURL) == "" {
+		httperr.BadRequest(w, r, "asset_category, title, file_format, and file_url are required", nil)
+		return
+	}
+
+	asset, err := h.service.CreateCorporatePRAsset(r.Context(), CreateCorporatePRAssetInput{
+		CompanyID:     compID,
+		SpiderFrameID: req.SpiderFrameID,
+		AssetCategory: strings.TrimSpace(req.AssetCategory),
+		Title:         strings.TrimSpace(req.Title),
+		FileFormat:    strings.TrimSpace(req.FileFormat),
+		FileURL:       strings.TrimSpace(req.FileURL),
+	})
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, asset)
+}
+
+type updateFramePlaqueRequest struct {
+	PlaqueInscriptionText *string `json:"plaque_inscription_text,omitempty"`
+	PlaqueMaterial        *string `json:"plaque_material,omitempty"`
+	PlaqueDimensions      *string `json:"plaque_dimensions,omitempty"`
+	Plaque3DPreviewURL    *string `json:"plaque_3d_preview_url,omitempty"`
+}
+
+func (h *Handler) handleUpdateClientFramePlaque(w http.ResponseWriter, r *http.Request) {
+	member, ok := h.resolvePortalMember(w, r)
+	if !ok {
+		return
+	}
+	if !CanGenerateESGReport(member) {
+		httperr.Forbidden(w, r, "Insufficient B2B role or permission to customize subsea plaques")
+		return
+	}
+	frameID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid frame UUID", nil)
+		return
+	}
+	var req updateFramePlaqueRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+
+	frame, err := h.service.UpdateFramePlaque(r.Context(), member.CompanyID, frameID, UpdateFramePlaqueInput{
+		PlaqueInscriptionText: req.PlaqueInscriptionText,
+		PlaqueMaterial:        req.PlaqueMaterial,
+		PlaqueDimensions:      req.PlaqueDimensions,
+		Plaque3DPreviewURL:    req.Plaque3DPreviewURL,
+	})
+	if err != nil {
+		if errors.Is(err, ErrFrameNotOwnedByCompany) {
+			httperr.Forbidden(w, r, "Spider frame does not belong to your company")
+			return
+		}
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, frame)
+}
+
+type updateReportAuditStatusRequest struct {
+	AuditorStatus     store.ReportAuditStatus `json:"auditor_status"`
+	VisualAnnexZipURL string                  `json:"visual_annex_zip_url,omitempty"`
+}
+
+func isValidReportAuditStatus(s store.ReportAuditStatus) bool {
+	switch s {
+	case store.ReportAuditStatusDraft, store.ReportAuditStatusSubmitted, store.ReportAuditStatusUnderReview, store.ReportAuditStatusCertified, store.ReportAuditStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *Handler) handleAdminUpdateReportStatus(w http.ResponseWriter, r *http.Request) {
+	reportID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid report UUID", nil)
+		return
+	}
+	var req updateReportAuditStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if !isValidReportAuditStatus(req.AuditorStatus) {
+		httperr.BadRequest(w, r, "Invalid auditor_status", nil)
+		return
+	}
+
+	updated, err := h.service.UpdateESGAuditReportStatus(r.Context(), reportID, req.AuditorStatus, req.VisualAnnexZipURL)
+	if err != nil {
+		if errors.Is(err, ErrReportNotFound) {
+			httperr.NotFound(w, r, "ESG audit report not found")
+			return
+		}
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, toEsgReportDTO(*updated))
+}
+
+func (h *Handler) handleClientUpdateReportStatus(w http.ResponseWriter, r *http.Request) {
+	member, ok := h.resolvePortalMember(w, r)
+	if !ok {
+		return
+	}
+	if !CanSignOffESGReport(member) {
+		httperr.Forbidden(w, r, "Insufficient B2B role or sign_off permission to update ESG report status")
+		return
+	}
+	reportID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid report UUID", nil)
+		return
+	}
+	// Enforce multi-tenant ownership check before updating
+	if _, err := h.service.BuildESGReportBundle(r.Context(), member.CompanyID, reportID); err != nil {
+		if errors.Is(err, ErrReportNotFound) {
+			httperr.NotFound(w, r, "ESG audit report not found")
+			return
+		}
+		httperr.InternalServerError(w, r)
+		return
+	}
+
+	var req updateReportAuditStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if !isValidReportAuditStatus(req.AuditorStatus) {
+		httperr.BadRequest(w, r, "Invalid auditor_status", nil)
+		return
+	}
+
+	updated, err := h.service.UpdateESGAuditReportStatus(r.Context(), reportID, req.AuditorStatus, req.VisualAnnexZipURL)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, toEsgReportDTO(*updated))
 }

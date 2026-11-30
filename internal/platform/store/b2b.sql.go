@@ -1535,3 +1535,138 @@ func (q *Queries) LinkSpiderFrameToCompanyInvoice(ctx context.Context, arg LinkS
 	_, err := q.db.Exec(ctx, linkSpiderFrameToCompanyInvoice, arg.ID, arg.CompanyID, arg.SponsorshipInvoiceID)
 	return err
 }
+
+
+const createCorporatePRAsset = `-- name: CreateCorporatePRAsset :one
+INSERT INTO corporate_pr_assets (
+    id, company_id, spider_frame_id, asset_category, title, file_format, file_url
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+) RETURNING id, company_id, spider_frame_id, asset_category, title, file_format, file_url, created_at
+`
+
+type CreateCorporatePRAssetParams struct {
+	ID            uuid.UUID   `json:"id"`
+	CompanyID     uuid.UUID   `json:"company_id"`
+	SpiderFrameID pgtype.UUID `json:"spider_frame_id"`
+	AssetCategory string      `json:"asset_category"`
+	Title         string      `json:"title"`
+	FileFormat    string      `json:"file_format"`
+	FileUrl       string      `json:"file_url"`
+}
+
+func (q *Queries) CreateCorporatePRAsset(ctx context.Context, arg CreateCorporatePRAssetParams) (CorporatePrAssets, error) {
+	row := q.db.QueryRow(ctx, createCorporatePRAsset,
+		arg.ID,
+		arg.CompanyID,
+		arg.SpiderFrameID,
+		arg.AssetCategory,
+		arg.Title,
+		arg.FileFormat,
+		arg.FileUrl,
+	)
+	var i CorporatePrAssets
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.SpiderFrameID,
+		&i.AssetCategory,
+		&i.Title,
+		&i.FileFormat,
+		&i.FileUrl,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateSpiderFramePlaque = `-- name: UpdateSpiderFramePlaque :one
+UPDATE spider_frames
+SET plaque_inscription_text = COALESCE($3, plaque_inscription_text),
+    plaque_material = COALESCE($4, plaque_material),
+    plaque_dimensions = COALESCE($5, plaque_dimensions),
+    plaque_3d_preview_url = COALESCE($6, plaque_3d_preview_url)
+WHERE id = $1 AND company_id = $2
+RETURNING id, frame_code, company_id, sponsorship_invoice_id, zone_id, depth_meters, latitude, longitude, max_capacity_fragments, fragments_planted, physical_health_status, plaque_inscription_text, plaque_material, plaque_dimensions, plaque_3d_preview_url, biofouling_status, last_cleaned_at, next_maintenance_at, deployed_at, is_active, created_at
+`
+
+type UpdateSpiderFramePlaqueParams struct {
+	ID                    uuid.UUID   `json:"id"`
+	CompanyID             pgtype.UUID `json:"company_id"`
+	PlaqueInscriptionText pgtype.Text `json:"plaque_inscription_text"`
+	PlaqueMaterial        pgtype.Text `json:"plaque_material"`
+	PlaqueDimensions      pgtype.Text `json:"plaque_dimensions"`
+	Plaque3dPreviewUrl    pgtype.Text `json:"plaque_3d_preview_url"`
+}
+
+func (q *Queries) UpdateSpiderFramePlaque(ctx context.Context, arg UpdateSpiderFramePlaqueParams) (SpiderFrames, error) {
+	row := q.db.QueryRow(ctx, updateSpiderFramePlaque,
+		arg.ID,
+		arg.CompanyID,
+		arg.PlaqueInscriptionText,
+		arg.PlaqueMaterial,
+		arg.PlaqueDimensions,
+		arg.Plaque3dPreviewUrl,
+	)
+	var i SpiderFrames
+	err := row.Scan(
+		&i.ID,
+		&i.FrameCode,
+		&i.CompanyID,
+		&i.SponsorshipInvoiceID,
+		&i.ZoneID,
+		&i.DepthMeters,
+		&i.Latitude,
+		&i.Longitude,
+		&i.MaxCapacityFragments,
+		&i.FragmentsPlanted,
+		&i.PhysicalHealthStatus,
+		&i.PlaqueInscriptionText,
+		&i.PlaqueMaterial,
+		&i.PlaqueDimensions,
+		&i.Plaque3dPreviewUrl,
+		&i.BiofoulingStatus,
+		&i.LastCleanedAt,
+		&i.NextMaintenanceAt,
+		&i.DeployedAt,
+		&i.IsActive,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateESGAuditReportStatus = `-- name: UpdateESGAuditReportStatus :one
+UPDATE esg_audit_reports
+SET auditor_status = $2,
+    visual_annex_zip_url = COALESCE($3, visual_annex_zip_url)
+WHERE id = $1
+RETURNING id, company_id, generated_by_member_id, title, fiscal_year, fiscal_quarter, reporting_period_label, pojk51_readiness_pct, gri_criteria_met, assurance_grade, chapter_pdf_url, raw_dataset_csv_url, visual_annex_zip_url, auditor_status, created_at
+`
+
+type UpdateESGAuditReportStatusParams struct {
+	ID                uuid.UUID         `json:"id"`
+	AuditorStatus     ReportAuditStatus `json:"auditor_status"`
+	VisualAnnexZipUrl pgtype.Text       `json:"visual_annex_zip_url"`
+}
+
+func (q *Queries) UpdateESGAuditReportStatus(ctx context.Context, arg UpdateESGAuditReportStatusParams) (EsgAuditReports, error) {
+	row := q.db.QueryRow(ctx, updateESGAuditReportStatus, arg.ID, arg.AuditorStatus, arg.VisualAnnexZipUrl)
+	var i EsgAuditReports
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.GeneratedByMemberID,
+		&i.Title,
+		&i.FiscalYear,
+		&i.FiscalQuarter,
+		&i.ReportingPeriodLabel,
+		&i.Pojk51ReadinessPct,
+		&i.GriCriteriaMet,
+		&i.AssuranceGrade,
+		&i.ChapterPdfUrl,
+		&i.RawDatasetCsvUrl,
+		&i.VisualAnnexZipUrl,
+		&i.AuditorStatus,
+		&i.CreatedAt,
+	)
+	return i, err
+}

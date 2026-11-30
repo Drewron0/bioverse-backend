@@ -928,3 +928,92 @@ func (s *Service) MarkInvoicePaid(ctx context.Context, invoiceID uuid.UUID, paym
 	}
 	return &updated, nil
 }
+
+
+// CreateCorporatePRAssetInput defines payload for publishing a corporate PR/media asset.
+type CreateCorporatePRAssetInput struct {
+	CompanyID     uuid.UUID
+	SpiderFrameID *uuid.UUID
+	AssetCategory string
+	Title         string
+	FileFormat    string
+	FileURL       string
+}
+
+// CreateCorporatePRAsset adds a PR media asset (e.g., 3D plaque render, press deck, badge) for a company.
+func (s *Service) CreateCorporatePRAsset(ctx context.Context, in CreateCorporatePRAssetInput) (*store.CorporatePrAssets, error) {
+	if in.AssetCategory == "" || in.Title == "" || in.FileFormat == "" || in.FileURL == "" {
+		return nil, errors.New("asset_category, title, file_format, and file_url are required")
+	}
+	id, _ := uuid.NewV7()
+	var frameID pgtype.UUID
+	if in.SpiderFrameID != nil {
+		frameID = pgtype.UUID{Bytes: *in.SpiderFrameID, Valid: true}
+	}
+	rec, err := s.store.CreateCorporatePRAsset(ctx, store.CreateCorporatePRAssetParams{
+		ID:            id,
+		CompanyID:     in.CompanyID,
+		SpiderFrameID: frameID,
+		AssetCategory: in.AssetCategory,
+		Title:         in.Title,
+		FileFormat:    in.FileFormat,
+		FileUrl:       in.FileURL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create corporate PR asset: %w", err)
+	}
+	return &rec, nil
+}
+
+// UpdateFramePlaqueInput defines laser-engraved subsea plaque customization fields.
+type UpdateFramePlaqueInput struct {
+	PlaqueInscriptionText *string
+	PlaqueMaterial        *string
+	PlaqueDimensions      *string
+	Plaque3DPreviewURL    *string
+}
+
+// UpdateFramePlaque updates plaque engraving text and metadata for a company-owned spider frame.
+func (s *Service) UpdateFramePlaque(ctx context.Context, companyID, frameID uuid.UUID, in UpdateFramePlaqueInput) (*store.SpiderFrames, error) {
+	params := store.UpdateSpiderFramePlaqueParams{
+		ID:        frameID,
+		CompanyID: pgtype.UUID{Bytes: companyID, Valid: true},
+	}
+	if in.PlaqueInscriptionText != nil {
+		params.PlaqueInscriptionText = pgtype.Text{String: strings.TrimSpace(*in.PlaqueInscriptionText), Valid: true}
+	}
+	if in.PlaqueMaterial != nil {
+		params.PlaqueMaterial = pgtype.Text{String: strings.TrimSpace(*in.PlaqueMaterial), Valid: true}
+	}
+	if in.PlaqueDimensions != nil {
+		params.PlaqueDimensions = pgtype.Text{String: strings.TrimSpace(*in.PlaqueDimensions), Valid: true}
+	}
+	if in.Plaque3DPreviewURL != nil {
+		params.Plaque3dPreviewUrl = pgtype.Text{String: strings.TrimSpace(*in.Plaque3DPreviewURL), Valid: true}
+	}
+
+	frame, err := s.store.UpdateSpiderFramePlaque(ctx, params)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrFrameNotOwnedByCompany
+		}
+		return nil, fmt.Errorf("failed to update spider frame plaque: %w", err)
+	}
+	return &frame, nil
+}
+
+// UpdateESGAuditReportStatus transitions auditor_status on an ESG audit report (and optionally stores visual_annex_zip_url).
+func (s *Service) UpdateESGAuditReportStatus(ctx context.Context, reportID uuid.UUID, status store.ReportAuditStatus, visualAnnexZipURL string) (*store.EsgAuditReports, error) {
+	rec, err := s.store.UpdateESGAuditReportStatus(ctx, store.UpdateESGAuditReportStatusParams{
+		ID:                reportID,
+		AuditorStatus:     status,
+		VisualAnnexZipUrl: pgtype.Text{String: strings.TrimSpace(visualAnnexZipURL), Valid: strings.TrimSpace(visualAnnexZipURL) != ""},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrReportNotFound
+		}
+		return nil, fmt.Errorf("failed to update ESG report status: %w", err)
+	}
+	return &rec, nil
+}

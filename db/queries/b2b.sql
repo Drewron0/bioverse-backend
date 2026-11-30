@@ -261,3 +261,27 @@ UPDATE spider_frames
 SET company_id = $2,
     sponsorship_invoice_id = $3
 WHERE id = $1 AND (company_id IS NULL OR company_id = $2);
+
+
+-- name: CreateCorporatePRAsset :one
+INSERT INTO corporate_pr_assets (
+    id, company_id, spider_frame_id, asset_category, title, file_format, file_url
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+) RETURNING *;
+
+-- name: UpdateSpiderFramePlaque :one
+UPDATE spider_frames
+SET plaque_inscription_text = COALESCE(sqlc.narg('plaque_inscription_text'), plaque_inscription_text),
+    plaque_material = COALESCE(sqlc.narg('plaque_material'), plaque_material),
+    plaque_dimensions = COALESCE(sqlc.narg('plaque_dimensions'), plaque_dimensions),
+    plaque_3d_preview_url = COALESCE(sqlc.narg('plaque_3d_preview_url'), plaque_3d_preview_url)
+WHERE id = $1 AND company_id = $2
+RETURNING *;
+
+-- name: UpdateESGAuditReportStatus :one
+UPDATE esg_audit_reports
+SET auditor_status = $2,
+    visual_annex_zip_url = COALESCE(sqlc.narg('visual_annex_zip_url'), visual_annex_zip_url)
+WHERE id = $1
+RETURNING *;
