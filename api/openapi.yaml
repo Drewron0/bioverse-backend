@@ -404,6 +404,30 @@ paths:
           $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - User Profile
+      summary: Soft-delete current user account (UU PDP compliance)
+      description: Soft-deletes the authenticated user's account, revokes all active refresh and FCM tokens, and schedules PII anonymisation after the retention window.
+      operationId: deleteCurrentUserAccount
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Account deletion scheduled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /v1/app/users/me/stats:
     get:
@@ -771,9 +795,12 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ConservationUnit'
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConservationUnit'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '500':
@@ -3998,6 +4025,182 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConservationProject'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/audit-logs:
+    get:
+      tags:
+        - Admin Authentication
+      summary: List compliance audit logs (Admin only)
+      description: Lists back-office mutation audit logs with optional entity_type and action filters.
+      operationId: adminListAuditLogs
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: entity_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Audit logs list
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/conservation/incidents:
+    post:
+      tags:
+        - Admin Conservation
+      summary: Report ecological project incident (Admin only)
+      description: Logs bleaching, disease, or mortality incidents and updates project and spider frame physical health status.
+      operationId: adminReportProjectIncident
+      security:
+        - AdminBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, incident_status, title, description]
+              properties:
+                project_id:
+                  type: string
+                  format: uuid
+                spider_frame_id:
+                  type: string
+                  format: uuid
+                reported_by_operator_id:
+                  type: string
+                  format: uuid
+                incident_status:
+                  type: string
+                  enum: [healthy, stressed, bleaching, diseased, recovering, critical, dead]
+                title:
+                  type: string
+                description:
+                  type: string
+                affected_units_count:
+                  type: integer
+                occurred_at:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Incident recorded
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      tags:
+        - Admin Conservation
+      summary: List ecological project incidents (Admin only)
+      description: Lists reported ecological incidents, optionally filtered by project_id.
+      operationId: adminListProjectIncidents
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Project incidents list
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/conservation/incidents/{id}/resolve:
+    patch:
+      tags:
+        - Admin Conservation
+      summary: Resolve an ecological project incident (Admin only)
+      description: Marks a reported incident resolved and transitions project/frame health status to recovering.
+      operationId: adminResolveProjectIncident
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Incident resolved
+          content:
+            application/json:
+              schema:
+                type: object
         '400':
           $ref: '#/components/responses/BadRequestError'
         '401':
