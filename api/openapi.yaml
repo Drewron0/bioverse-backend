@@ -4212,6 +4212,60 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/admin/conservation/fragments/{id}/status:
+    patch:
+      tags:
+        - Admin Conservation
+      summary: Update coral fragment lifecycle and health status (Admin only)
+      description: Updates a coral fragment's lifecycle_status (pending_planting, planted, monitoring, deceased, relocated) and health_status, and atomically syncs project planted/surviving unit counters.
+      operationId: adminUpdateCoralFragmentLifecycle
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lifecycle_status]
+              properties:
+                lifecycle_status:
+                  type: string
+                  enum: [pending_planting, planted, monitoring, deceased, relocated]
+                health_status:
+                  type: string
+                  enum: [healthy, stressed, bleaching, diseased, recovering, critical, dead]
+                planted_by_operator_id:
+                  type: string
+                  format: uuid
+                latest_photo_url:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Fragment lifecycle updated
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/admin/conservation/frames:
     post:
       tags:
