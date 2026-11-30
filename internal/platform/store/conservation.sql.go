@@ -1225,3 +1225,164 @@ func (q *Queries) UpdateNewsArticle(ctx context.Context, arg UpdateNewsArticlePa
 	)
 	return i, err
 }
+
+
+const createProjectIncident = `-- name: CreateProjectIncident :one
+INSERT INTO project_incidents (
+    id, project_id, spider_frame_id, reported_by_admin_id, reported_by_operator_id,
+    incident_status, title, description, affected_units_count, occurred_at
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10
+) RETURNING id, project_id, spider_frame_id, reported_by_admin_id, reported_by_operator_id, incident_status, title, description, affected_units_count, occurred_at, resolved_at, created_at
+`
+
+type CreateProjectIncidentParams struct {
+	ID                   uuid.UUID                 `json:"id"`
+	ProjectID            uuid.UUID                 `json:"project_id"`
+	SpiderFrameID        pgtype.UUID               `json:"spider_frame_id"`
+	ReportedByAdminID    pgtype.UUID               `json:"reported_by_admin_id"`
+	ReportedByOperatorID pgtype.UUID               `json:"reported_by_operator_id"`
+	IncidentStatus       EnvironmentalHealthStatus `json:"incident_status"`
+	Title                string                    `json:"title"`
+	Description          string                    `json:"description"`
+	AffectedUnitsCount   int32                     `json:"affected_units_count"`
+	OccurredAt           pgtype.Timestamptz        `json:"occurred_at"`
+}
+
+func (q *Queries) CreateProjectIncident(ctx context.Context, arg CreateProjectIncidentParams) (ProjectIncidents, error) {
+	row := q.db.QueryRow(ctx, createProjectIncident,
+		arg.ID,
+		arg.ProjectID,
+		arg.SpiderFrameID,
+		arg.ReportedByAdminID,
+		arg.ReportedByOperatorID,
+		arg.IncidentStatus,
+		arg.Title,
+		arg.Description,
+		arg.AffectedUnitsCount,
+		arg.OccurredAt,
+	)
+	var i ProjectIncidents
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SpiderFrameID,
+		&i.ReportedByAdminID,
+		&i.ReportedByOperatorID,
+		&i.IncidentStatus,
+		&i.Title,
+		&i.Description,
+		&i.AffectedUnitsCount,
+		&i.OccurredAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listProjectIncidents = `-- name: ListProjectIncidents :many
+SELECT id, project_id, spider_frame_id, reported_by_admin_id, reported_by_operator_id, incident_status, title, description, affected_units_count, occurred_at, resolved_at, created_at
+FROM project_incidents
+WHERE ($3::uuid IS NULL OR project_id = $3)
+ORDER BY occurred_at DESC, created_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListProjectIncidentsParams struct {
+	Limit     int32       `json:"limit"`
+	Offset    int32       `json:"offset"`
+	ProjectID pgtype.UUID `json:"project_id"`
+}
+
+func (q *Queries) ListProjectIncidents(ctx context.Context, arg ListProjectIncidentsParams) ([]ProjectIncidents, error) {
+	rows, err := q.db.Query(ctx, listProjectIncidents, arg.Limit, arg.Offset, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectIncidents
+	for rows.Next() {
+		var i ProjectIncidents
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SpiderFrameID,
+			&i.ReportedByAdminID,
+			&i.ReportedByOperatorID,
+			&i.IncidentStatus,
+			&i.Title,
+			&i.Description,
+			&i.AffectedUnitsCount,
+			&i.OccurredAt,
+			&i.ResolvedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resolveProjectIncident = `-- name: ResolveProjectIncident :one
+UPDATE project_incidents
+SET resolved_at = NOW()
+WHERE id = $1
+RETURNING id, project_id, spider_frame_id, reported_by_admin_id, reported_by_operator_id, incident_status, title, description, affected_units_count, occurred_at, resolved_at, created_at
+`
+
+func (q *Queries) ResolveProjectIncident(ctx context.Context, id uuid.UUID) (ProjectIncidents, error) {
+	row := q.db.QueryRow(ctx, resolveProjectIncident, id)
+	var i ProjectIncidents
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SpiderFrameID,
+		&i.ReportedByAdminID,
+		&i.ReportedByOperatorID,
+		&i.IncidentStatus,
+		&i.Title,
+		&i.Description,
+		&i.AffectedUnitsCount,
+		&i.OccurredAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateProjectPhysicalHealthStatus = `-- name: UpdateProjectPhysicalHealthStatus :exec
+UPDATE conservation_projects
+SET physical_health_status = $2
+WHERE id = $1
+`
+
+type UpdateProjectPhysicalHealthStatusParams struct {
+	ID                   uuid.UUID                 `json:"id"`
+	PhysicalHealthStatus EnvironmentalHealthStatus `json:"physical_health_status"`
+}
+
+func (q *Queries) UpdateProjectPhysicalHealthStatus(ctx context.Context, arg UpdateProjectPhysicalHealthStatusParams) error {
+	_, err := q.db.Exec(ctx, updateProjectPhysicalHealthStatus, arg.ID, arg.PhysicalHealthStatus)
+	return err
+}
+
+const updateSpiderFramePhysicalHealthStatus = `-- name: UpdateSpiderFramePhysicalHealthStatus :exec
+UPDATE spider_frames
+SET physical_health_status = $2
+WHERE id = $1
+`
+
+type UpdateSpiderFramePhysicalHealthStatusParams struct {
+	ID                   uuid.UUID                 `json:"id"`
+	PhysicalHealthStatus EnvironmentalHealthStatus `json:"physical_health_status"`
+}
+
+func (q *Queries) UpdateSpiderFramePhysicalHealthStatus(ctx context.Context, arg UpdateSpiderFramePhysicalHealthStatusParams) error {
+	_, err := q.db.Exec(ctx, updateSpiderFramePhysicalHealthStatus, arg.ID, arg.PhysicalHealthStatus)
+	return err
+}

@@ -206,3 +206,35 @@ WHERE id = $1;
 SELECT * FROM news_articles
 WHERE id = $1
 LIMIT 1;
+
+
+-- name: CreateProjectIncident :one
+INSERT INTO project_incidents (
+    id, project_id, spider_frame_id, reported_by_admin_id, reported_by_operator_id,
+    incident_status, title, description, affected_units_count, occurred_at
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10
+) RETURNING *;
+
+-- name: ListProjectIncidents :many
+SELECT * FROM project_incidents
+WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
+ORDER BY occurred_at DESC, created_at DESC
+LIMIT $1 OFFSET $2;
+
+-- name: ResolveProjectIncident :one
+UPDATE project_incidents
+SET resolved_at = NOW()
+WHERE id = $1
+RETURNING *;
+
+-- name: UpdateProjectPhysicalHealthStatus :exec
+UPDATE conservation_projects
+SET physical_health_status = $2
+WHERE id = $1;
+
+-- name: UpdateSpiderFramePhysicalHealthStatus :exec
+UPDATE spider_frames
+SET physical_health_status = $2
+WHERE id = $1;

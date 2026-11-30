@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Drewron0/bioverse-backend/internal/platform/database"
 	"github.com/Drewron0/bioverse-backend/internal/platform/decimalutil"
 	"github.com/Drewron0/bioverse-backend/internal/platform/store"
 	"github.com/google/uuid"
@@ -397,4 +398,144 @@ func (s *Service) UpdateNews(ctx context.Context, id uuid.UUID, title string, ca
 // DeleteNews removes a news article.
 func (s *Service) DeleteNews(ctx context.Context, id uuid.UUID) error {
 	return s.store.DeleteNewsArticle(ctx, id)
+}
+
+
+// ReportProjectIncidentInput defines payload for logging an ecological incident (bleaching, disease, death).
+type ReportProjectIncidentInput struct {
+	ProjectID            uuid.UUID
+	SpiderFrameID        *uuid.UUID
+	ReportedByAdminID    *uuid.UUID
+	ReportedByOperatorID *uuid.UUID
+	IncidentStatus       store.EnvironmentalHealthStatus
+	Title                string
+	Description          string
+	AffectedUnitsCount   int32
+	OccurredAt           time.Time
+}
+
+// ReportProjectIncident records a field incident and updates project and frame physical health status atomically.
+func (s *Service) ReportProjectIncident(ctx context.Context, in ReportProjectIncidentInput) (*store.ProjectIncidents, error) {
+	if in.ProjectID == uuid.Nil || in.Title == "" || in.Description == "" {
+		return nil, errors.New("project_id, title, and description are required")
+	}
+	id, _ := uuid.NewV7()
+	var frameID, adminID, opID pgtype.UUID
+	if in.SpiderFrameID != nil {
+		frameID = pgtype.UUID{Bytes: *in.SpiderFrameID, Valid: true}
+	}
+	if in.ReportedByAdminID != nil {
+		adminID = pgtype.UUID{Bytes: *in.ReportedByAdminID, Valid: true}
+	}
+	if in.ReportedByOperatorID != nil {
+		opID = pgtype.UUID{Bytes: *in.ReportedByOperatorID, Valid: true}
+	}
+	occurredAt := in.OccurredAt
+	if occurredAt.IsZero() {
+		occurredAt = time.Now().UTC()
+	}
+
+	var incident store.ProjectIncidents
+	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		txStore := store.New(tx)
+		rec, err := txStore.CreateProjectIncident(ctx, store.CreateProjectIncidentParams{
+			ID:                   id,
+			ProjectID:            in.ProjectID,
+			SpiderFrameID:        frameID,
+			ReportedByAdminID:    adminID,
+			ReportedByOperatorID: opID,
+			IncidentStatus:       in.IncidentStatus,
+			Title:                in.Title,
+			Description:          in.Description,
+			AffectedUnitsCount:   in.AffectedUnitsCount,
+			OccurredAt:           pgtype.Timestamptz{Time: occurredAt, Valid: true},
+		})
+		if err != nil {
+			return fmt.Errorf("failed to create project incident: %w", err)
+		}
+		incident = rec
+
+		if err := txStore.UpdateProjectPhysicalHealthStatus(ctx, store.UpdateProjectPhysicalHealthStatusParams{
+			ID:                   in.ProjectID,
+			PhysicalHealthStatus: in.IncidentStatus,
+		}); err != nil {
+			return fmt.Errorf("failed to update project health status: %w", err)
+		}
+
+		if in.SpiderFrameID != nil && *in.SpiderFrameID != uuid.Nil {
+			if err := txStore.UpdateSpiderFramePhysicalHealthStatus(ctx, store.UpdateSpiderFramePhysicalHealthStatusParams{
+				ID:                   *in.SpiderFrameID,
+				PhysicalHealthStatus: in.IncidentStatus,
+			}); err != nil {
+				return fmt.Errorf("failed to update spider frame health status: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &incident, nil
+}
+
+// ListProjectIncidents lists conservation incidents, optionally filtered by project_id.
+func (s *Service) ListProjectIncidents(ctx context.Context, projectID *uuid.UUID, limit, offset int32) ([]store.ProjectIncidents, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var projUUID pgtype.UUID
+	if projectID != nil && *projectID != uuid.Nil {
+		projUUID = pgtype.UUID{Bytes: *projectID, Valid: true}
+	}
+	items, err := s.store.ListProjectIncidents(ctx, store.ListProjectIncidentsParams{
+		Limit:     limit,
+		Offset:    offset,
+		ProjectID: projUUID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.ProjectIncidents{}
+	}
+	return items, nil
+}
+
+// ResolveProjectIncident marks an ecological incident resolved and transitions project/frame health to recovering.
+func (s *Service) ResolveProjectIncident(ctx context.Context, incidentID uuid.UUID) (*store.ProjectIncidents, error) {
+	var resolved store.ProjectIncidents
+	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		txStore := store.New(tx)
+		rec, err := txStore.ResolveProjectIncident(ctx, incidentID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errors.New("project incident not found")
+			}
+			return fmt.Errorf("failed to resolve project incident: %w", err)
+		}
+		resolved = rec
+
+		if err := txStore.UpdateProjectPhysicalHealthStatus(ctx, store.UpdateProjectPhysicalHealthStatusParams{
+			ID:                   rec.ProjectID,
+			PhysicalHealthStatus: store.EnvironmentalHealthStatusRecovering,
+		}); err != nil {
+			return fmt.Errorf("failed to restore project health status: %w", err)
+		}
+		if rec.SpiderFrameID.Valid {
+			if err := txStore.UpdateSpiderFramePhysicalHealthStatus(ctx, store.UpdateSpiderFramePhysicalHealthStatusParams{
+				ID:                   uuid.UUID(rec.SpiderFrameID.Bytes),
+				PhysicalHealthStatus: store.EnvironmentalHealthStatusRecovering,
+			}); err != nil {
+				return fmt.Errorf("failed to restore spider frame health status: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &resolved, nil
 }

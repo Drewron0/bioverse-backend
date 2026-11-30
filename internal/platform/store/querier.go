@@ -47,6 +47,7 @@ type Querier interface {
 	CreateOperatorWorkLog(ctx context.Context, arg CreateOperatorWorkLogParams) (OperatorWorkLogs, error)
 	CreatePetBoost(ctx context.Context, arg CreatePetBoostParams) (PetBoosts, error)
 	CreatePointLedgerEntry(ctx context.Context, arg CreatePointLedgerEntryParams) (PointLedgers, error)
+	CreateProjectIncident(ctx context.Context, arg CreateProjectIncidentParams) (ProjectIncidents, error)
 	CreateSpiderFrame(ctx context.Context, arg CreateSpiderFrameParams) (SpiderFrames, error)
 	CreateSponsoredAdoptionQuota(ctx context.Context, arg CreateSponsoredAdoptionQuotaParams) (SponsoredAdoptionQuotas, error)
 	CreateSubseaTelemetryLog(ctx context.Context, arg CreateSubseaTelemetryLogParams) (SubseaTelemetryLogs, error)
@@ -149,6 +150,7 @@ type Querier interface {
 	ListOperatorPayouts(ctx context.Context, operatorID uuid.UUID) ([]ListOperatorPayoutsRow, error)
 	ListOperatorWorkLogs(ctx context.Context, arg ListOperatorWorkLogsParams) ([]ListOperatorWorkLogsRow, error)
 	ListPendingMissionSubmissions(ctx context.Context, limit int32) ([]ListPendingMissionSubmissionsRow, error)
+	ListProjectIncidents(ctx context.Context, arg ListProjectIncidentsParams) ([]ProjectIncidents, error)
 	ListRecentSubseaTelemetryLogs(ctx context.Context, arg ListRecentSubseaTelemetryLogsParams) ([]SubseaTelemetryLogs, error)
 	ListSpiderFramesByCompanyID(ctx context.Context, companyID pgtype.UUID) ([]SpiderFrames, error)
 	ListSpiderFramesByZoneID(ctx context.Context, zoneID uuid.UUID) ([]SpiderFrames, error)
@@ -173,6 +175,7 @@ type Querier interface {
 	RecordAdminLoginFailure(ctx context.Context, id uuid.UUID) (RecordAdminLoginFailureRow, error)
 	RecordAdminLoginSuccess(ctx context.Context, id uuid.UUID) error
 	RecordWebhookEvent(ctx context.Context, arg RecordWebhookEventParams) (WebhookEvents, error)
+	ResolveProjectIncident(ctx context.Context, id uuid.UUID) (ProjectIncidents, error)
 	ReviewMissionSubmission(ctx context.Context, arg ReviewMissionSubmissionParams) (UserMissionSubmissions, error)
 	RevokeAdminToken(ctx context.Context, tokenHash string) error
 	RevokeAllUserTokensForUser(ctx context.Context, arg RevokeAllUserTokensForUserParams) error
@@ -192,7 +195,9 @@ type Querier interface {
 	UpdateMissionSubmissionStatus(ctx context.Context, arg UpdateMissionSubmissionStatusParams) (UserMissionSubmissions, error)
 	UpdateNewsArticle(ctx context.Context, arg UpdateNewsArticleParams) (NewsArticles, error)
 	UpdateOperatorPayoutStatus(ctx context.Context, arg UpdateOperatorPayoutStatusParams) (OperatorPayouts, error)
+	UpdateProjectPhysicalHealthStatus(ctx context.Context, arg UpdateProjectPhysicalHealthStatusParams) error
 	UpdateSpiderFrameCleaningStatus(ctx context.Context, id uuid.UUID) error
+	UpdateSpiderFramePhysicalHealthStatus(ctx context.Context, arg UpdateSpiderFramePhysicalHealthStatusParams) error
 	UpdateSpiderFramePlaque(ctx context.Context, arg UpdateSpiderFramePlaqueParams) (SpiderFrames, error)
 	UpdateSubscriptionPlan(ctx context.Context, arg UpdateSubscriptionPlanParams) (SubscriptionPlans, error)
 	UpdateSubscriptionStatus(ctx context.Context, arg UpdateSubscriptionStatusParams) (DonationSubscriptions, error)
