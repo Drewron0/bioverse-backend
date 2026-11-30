@@ -7,6 +7,9 @@ package store
 
 import (
 	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getCurrencyByCode = `-- name: GetCurrencyByCode :one
@@ -92,4 +95,44 @@ func (q *Queries) ListActiveCurrencies(ctx context.Context) ([]Currencies, error
 		return nil, err
 	}
 	return items, nil
+}
+
+
+const createExchangeRate = `-- name: CreateExchangeRate :one
+INSERT INTO exchange_rates (
+    id, base_code, quote_code, rate, source, effective_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6
+) RETURNING id, base_code, quote_code, rate, source, effective_at, created_at
+`
+
+type CreateExchangeRateParams struct {
+	ID          uuid.UUID          `json:"id"`
+	BaseCode    string             `json:"base_code"`
+	QuoteCode   string             `json:"quote_code"`
+	Rate        pgtype.Numeric     `json:"rate"`
+	Source      string             `json:"source"`
+	EffectiveAt pgtype.Timestamptz `json:"effective_at"`
+}
+
+func (q *Queries) CreateExchangeRate(ctx context.Context, arg CreateExchangeRateParams) (ExchangeRates, error) {
+	row := q.db.QueryRow(ctx, createExchangeRate,
+		arg.ID,
+		arg.BaseCode,
+		arg.QuoteCode,
+		arg.Rate,
+		arg.Source,
+		arg.EffectiveAt,
+	)
+	var i ExchangeRates
+	err := row.Scan(
+		&i.ID,
+		&i.BaseCode,
+		&i.QuoteCode,
+		&i.Rate,
+		&i.Source,
+		&i.EffectiveAt,
+		&i.CreatedAt,
+	)
+	return i, err
 }

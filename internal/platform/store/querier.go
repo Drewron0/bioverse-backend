@@ -38,6 +38,7 @@ type Querier interface {
 	CreateDonationSubscription(ctx context.Context, arg CreateDonationSubscriptionParams) (DonationSubscriptions, error)
 	CreateESGAuditReport(ctx context.Context, arg CreateESGAuditReportParams) (EsgAuditReports, error)
 	CreateESGBiodiversityMetric(ctx context.Context, arg CreateESGBiodiversityMetricParams) (EsgBiodiversityMetrics, error)
+	CreateExchangeRate(ctx context.Context, arg CreateExchangeRateParams) (ExchangeRates, error)
 	CreateFieldOperator(ctx context.Context, arg CreateFieldOperatorParams) (FieldOperators, error)
 	CreateFieldServiceRequest(ctx context.Context, arg CreateFieldServiceRequestParams) (FieldServiceRequests, error)
 	CreateIAPTransaction(ctx context.Context, arg CreateIAPTransactionParams) (IapTransactions, error)

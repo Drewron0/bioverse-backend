@@ -87,6 +87,7 @@ func main() {
 				jobCtx, jobCancel := context.WithTimeout(context.Background(), 60*time.Second)
 				_, _ = jobRunner.DecayPetHealth(jobCtx)
 				_, _ = jobRunner.AnonymiseDeletedUsers(jobCtx)
+				_, _ = jobRunner.RefreshExchangeRates(jobCtx)
 				jobCancel()
 			}
 		}

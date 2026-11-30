@@ -16,3 +16,11 @@ FROM exchange_rates
 WHERE base_code = $1 AND quote_code = $2
 ORDER BY effective_at DESC
 LIMIT 1;
+
+
+-- name: CreateExchangeRate :one
+INSERT INTO exchange_rates (
+    id, base_code, quote_code, rate, source, effective_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6
+) RETURNING *;
