@@ -44,6 +44,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware func(http.Handler
 			ops.Get("/v1/admin/fieldops/telemetry", h.handleListTelemetry)
 			ops.Post("/v1/admin/fieldops/community-groups", h.handleCreateCommunityGroup)
 			ops.Get("/v1/admin/fieldops/community-groups", h.handleListCommunityGroups)
+			ops.Post("/v1/admin/fieldops/surveys", h.handleRecordSurvey)
+			ops.Get("/v1/admin/fieldops/surveys", h.handleListSurveys)
 		})
 
 		// Financial payout routes: super_admin, finance
@@ -643,6 +645,99 @@ func (h *Handler) handleListCommunityGroups(w http.ResponseWriter, r *http.Reque
 	}
 	if items == nil {
 		items = []store.CommunityGroups{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+
+type recordSurveyRequest struct {
+	ProjectID            *uuid.UUID      `json:"project_id,omitempty"`
+	SpiderFrameID        *uuid.UUID      `json:"spider_frame_id,omitempty"`
+	SurveyedByOperatorID *uuid.UUID      `json:"surveyed_by_operator_id,omitempty"`
+	SurveyType           string          `json:"survey_type"`
+	IndicatorName        string          `json:"indicator_name"`
+	MeasuredValue        decimal.Decimal `json:"measured_value"`
+	Unit                 string          `json:"unit"`
+	RawDataURL           string          `json:"raw_data_url,omitempty"`
+	SurveyDate           string          `json:"survey_date,omitempty"`
+}
+
+func (h *Handler) handleRecordSurvey(w http.ResponseWriter, r *http.Request) {
+	var req recordSurveyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if strings.TrimSpace(req.SurveyType) == "" || strings.TrimSpace(req.IndicatorName) == "" || strings.TrimSpace(req.Unit) == "" {
+		httperr.BadRequest(w, r, "survey_type, indicator_name, and unit are required", nil)
+		return
+	}
+
+	surveyDate := time.Now().UTC()
+	if s := strings.TrimSpace(req.SurveyDate); s != "" {
+		parsed, err := time.Parse("2006-01-02", s)
+		if err != nil {
+			httperr.BadRequest(w, r, "Invalid survey_date format (YYYY-MM-DD)", nil)
+			return
+		}
+		surveyDate = parsed
+	}
+
+	var adminIDPtr *uuid.UUID
+	if adminID, ok := identity.GetAdminIDFromContext(r.Context()); ok {
+		adminIDPtr = &adminID
+	}
+
+	rec, err := h.service.RecordSurvey(r.Context(), RecordSurveyInput{
+		ProjectID:            req.ProjectID,
+		SpiderFrameID:        req.SpiderFrameID,
+		SurveyedByOperatorID: req.SurveyedByOperatorID,
+		EnteredByAdminID:     adminIDPtr,
+		SurveyType:           strings.TrimSpace(req.SurveyType),
+		IndicatorName:        strings.TrimSpace(req.IndicatorName),
+		MeasuredValue:        req.MeasuredValue,
+		Unit:                 strings.TrimSpace(req.Unit),
+		RawDataURL:           strings.TrimSpace(req.RawDataURL),
+		SurveyDate:           surveyDate,
+	})
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, rec)
+}
+
+func (h *Handler) handleListSurveys(w http.ResponseWriter, r *http.Request) {
+	var projectID *uuid.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("project_id")); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			httperr.BadRequest(w, r, "Invalid project_id UUID", nil)
+			return
+		}
+		projectID = &parsed
+	}
+
+	limit := int32(50)
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 200 {
+			limit = int32(v)
+		}
+	}
+	offset := int32(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = int32(v)
+		}
+	}
+
+	items, err := h.service.ListSurveys(r.Context(), projectID, limit, offset)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	if items == nil {
+		items = []store.SurveyRecords{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

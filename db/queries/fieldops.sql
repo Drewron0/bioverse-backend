@@ -181,3 +181,32 @@ ORDER BY name ASC;
 SELECT * FROM community_groups
 WHERE zone_id = $1 AND is_active = true
 ORDER BY name ASC;
+
+
+-- name: CreateSurveyRecord :one
+INSERT INTO survey_records (
+    id, project_id, spider_frame_id, surveyed_by_operator_id, entered_by_admin_id,
+    survey_type, indicator_name, measured_value, unit, raw_data_url, survey_date
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10, $11
+) RETURNING *;
+
+-- name: ListSurveyRecords :many
+SELECT * FROM survey_records
+ORDER BY survey_date DESC, created_at DESC
+LIMIT $1 OFFSET $2;
+
+-- name: ListSurveyRecordsByProject :many
+SELECT * FROM survey_records
+WHERE project_id = $1
+ORDER BY survey_date DESC, created_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: ListSurveyRecordsByCompany :many
+SELECT DISTINCT sr.*
+FROM survey_records sr
+JOIN spider_frames sf ON sr.spider_frame_id = sf.id
+WHERE sf.company_id = $1
+ORDER BY sr.survey_date DESC, sr.created_at DESC
+LIMIT $2 OFFSET $3;

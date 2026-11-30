@@ -57,6 +57,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware, userMiddleware f
 		portal.Post("/v1/b2b/reports/generate", h.handleGenerateClientReport)
 		portal.Get("/v1/b2b/reports/{id}/download", h.handleDownloadClientReport)
 		portal.Get("/v1/b2b/visual-proof", h.handleGetClientVisualProof)
+		portal.Get("/v1/b2b/surveys", h.handleListClientSurveys)
 		portal.Get("/v1/b2b/media-archive.zip", h.handleDownloadClientMediaArchive)
 		portal.Get("/v1/b2b/brand-assets", h.handleGetClientBrandAssets)
 		portal.Get("/v1/b2b/pr-kit", h.handleDownloadClientPRKit)
@@ -945,4 +946,20 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+
+func (h *Handler) handleListClientSurveys(w http.ResponseWriter, r *http.Request) {
+	member, ok := h.resolvePortalMember(w, r)
+	if !ok {
+		return
+	}
+
+	limit, offset := parseLimitOffset(r)
+	items, err := h.service.ListCompanySurveyRecords(r.Context(), member.CompanyID, limit, offset)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

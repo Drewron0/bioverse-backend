@@ -707,3 +707,26 @@ func (s *Service) UpdateCompanySettings(ctx context.Context, companyID uuid.UUID
 	}
 	return &comp, nil
 }
+
+
+// ListCompanySurveyRecords returns ecological survey records linked to a corporate partner's spider frames.
+func (s *Service) ListCompanySurveyRecords(ctx context.Context, companyID uuid.UUID, limit, offset int32) ([]store.SurveyRecords, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	items, err := s.store.ListSurveyRecordsByCompany(ctx, store.ListSurveyRecordsByCompanyParams{
+		CompanyID: pgtype.UUID{Bytes: companyID, Valid: true},
+		Limit:     limit,
+		Offset:    offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.SurveyRecords{}
+	}
+	return items, nil
+}

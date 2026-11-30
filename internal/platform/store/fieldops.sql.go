@@ -1179,3 +1179,200 @@ func (q *Queries) ListCommunityGroupsByZone(ctx context.Context, zoneID uuid.UUI
 	}
 	return items, nil
 }
+
+
+const createSurveyRecord = `-- name: CreateSurveyRecord :one
+INSERT INTO survey_records (
+    id, project_id, spider_frame_id, surveyed_by_operator_id, entered_by_admin_id,
+    survey_type, indicator_name, measured_value, unit, raw_data_url, survey_date
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10, $11
+) RETURNING id, project_id, spider_frame_id, surveyed_by_operator_id, entered_by_admin_id, survey_type, indicator_name, measured_value, unit, raw_data_url, survey_date, created_at
+`
+
+type CreateSurveyRecordParams struct {
+	ID                   uuid.UUID      `json:"id"`
+	ProjectID            pgtype.UUID    `json:"project_id"`
+	SpiderFrameID        pgtype.UUID    `json:"spider_frame_id"`
+	SurveyedByOperatorID pgtype.UUID    `json:"surveyed_by_operator_id"`
+	EnteredByAdminID     pgtype.UUID    `json:"entered_by_admin_id"`
+	SurveyType           string         `json:"survey_type"`
+	IndicatorName        string         `json:"indicator_name"`
+	MeasuredValue        pgtype.Numeric `json:"measured_value"`
+	Unit                 string         `json:"unit"`
+	RawDataUrl           pgtype.Text    `json:"raw_data_url"`
+	SurveyDate           pgtype.Date    `json:"survey_date"`
+}
+
+func (q *Queries) CreateSurveyRecord(ctx context.Context, arg CreateSurveyRecordParams) (SurveyRecords, error) {
+	row := q.db.QueryRow(ctx, createSurveyRecord,
+		arg.ID,
+		arg.ProjectID,
+		arg.SpiderFrameID,
+		arg.SurveyedByOperatorID,
+		arg.EnteredByAdminID,
+		arg.SurveyType,
+		arg.IndicatorName,
+		arg.MeasuredValue,
+		arg.Unit,
+		arg.RawDataUrl,
+		arg.SurveyDate,
+	)
+	var i SurveyRecords
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SpiderFrameID,
+		&i.SurveyedByOperatorID,
+		&i.EnteredByAdminID,
+		&i.SurveyType,
+		&i.IndicatorName,
+		&i.MeasuredValue,
+		&i.Unit,
+		&i.RawDataUrl,
+		&i.SurveyDate,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listSurveyRecords = `-- name: ListSurveyRecords :many
+SELECT id, project_id, spider_frame_id, surveyed_by_operator_id, entered_by_admin_id, survey_type, indicator_name, measured_value, unit, raw_data_url, survey_date, created_at
+FROM survey_records
+ORDER BY survey_date DESC, created_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListSurveyRecordsParams struct {
+	Limit  int32 `json:"limit"`
+	Offset int32 `json:"offset"`
+}
+
+func (q *Queries) ListSurveyRecords(ctx context.Context, arg ListSurveyRecordsParams) ([]SurveyRecords, error) {
+	rows, err := q.db.Query(ctx, listSurveyRecords, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SurveyRecords
+	for rows.Next() {
+		var i SurveyRecords
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SpiderFrameID,
+			&i.SurveyedByOperatorID,
+			&i.EnteredByAdminID,
+			&i.SurveyType,
+			&i.IndicatorName,
+			&i.MeasuredValue,
+			&i.Unit,
+			&i.RawDataUrl,
+			&i.SurveyDate,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSurveyRecordsByProject = `-- name: ListSurveyRecordsByProject :many
+SELECT id, project_id, spider_frame_id, surveyed_by_operator_id, entered_by_admin_id, survey_type, indicator_name, measured_value, unit, raw_data_url, survey_date, created_at
+FROM survey_records
+WHERE project_id = $1
+ORDER BY survey_date DESC, created_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListSurveyRecordsByProjectParams struct {
+	ProjectID pgtype.UUID `json:"project_id"`
+	Limit     int32       `json:"limit"`
+	Offset    int32       `json:"offset"`
+}
+
+func (q *Queries) ListSurveyRecordsByProject(ctx context.Context, arg ListSurveyRecordsByProjectParams) ([]SurveyRecords, error) {
+	rows, err := q.db.Query(ctx, listSurveyRecordsByProject, arg.ProjectID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SurveyRecords
+	for rows.Next() {
+		var i SurveyRecords
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SpiderFrameID,
+			&i.SurveyedByOperatorID,
+			&i.EnteredByAdminID,
+			&i.SurveyType,
+			&i.IndicatorName,
+			&i.MeasuredValue,
+			&i.Unit,
+			&i.RawDataUrl,
+			&i.SurveyDate,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSurveyRecordsByCompany = `-- name: ListSurveyRecordsByCompany :many
+SELECT DISTINCT sr.id, sr.project_id, sr.spider_frame_id, sr.surveyed_by_operator_id, sr.entered_by_admin_id, sr.survey_type, sr.indicator_name, sr.measured_value, sr.unit, sr.raw_data_url, sr.survey_date, sr.created_at
+FROM survey_records sr
+JOIN spider_frames sf ON sr.spider_frame_id = sf.id
+WHERE sf.company_id = $1
+ORDER BY sr.survey_date DESC, sr.created_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListSurveyRecordsByCompanyParams struct {
+	CompanyID pgtype.UUID `json:"company_id"`
+	Limit     int32       `json:"limit"`
+	Offset    int32       `json:"offset"`
+}
+
+func (q *Queries) ListSurveyRecordsByCompany(ctx context.Context, arg ListSurveyRecordsByCompanyParams) ([]SurveyRecords, error) {
+	rows, err := q.db.Query(ctx, listSurveyRecordsByCompany, arg.CompanyID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SurveyRecords
+	for rows.Next() {
+		var i SurveyRecords
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SpiderFrameID,
+			&i.SurveyedByOperatorID,
+			&i.EnteredByAdminID,
+			&i.SurveyType,
+			&i.IndicatorName,
+			&i.MeasuredValue,
+			&i.Unit,
+			&i.RawDataUrl,
+			&i.SurveyDate,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

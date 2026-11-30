@@ -611,3 +611,82 @@ func (s *Service) ListCommunityGroups(ctx context.Context, zoneID *uuid.UUID) ([
 	}
 	return s.store.ListCommunityGroups(ctx)
 }
+
+
+// RecordSurveyInput defines ecological field survey measurements (biodiversity, coral growth, mangrove density).
+type RecordSurveyInput struct {
+	ProjectID            *uuid.UUID
+	SpiderFrameID        *uuid.UUID
+	SurveyedByOperatorID *uuid.UUID
+	EnteredByAdminID     *uuid.UUID
+	SurveyType           string
+	IndicatorName        string
+	MeasuredValue        decimal.Decimal
+	Unit                 string
+	RawDataURL           string
+	SurveyDate           time.Time
+}
+
+// RecordSurvey persists a scientific biodiversity survey record.
+func (s *Service) RecordSurvey(ctx context.Context, in RecordSurveyInput) (*store.SurveyRecords, error) {
+	if in.SurveyType == "" || in.IndicatorName == "" || in.Unit == "" {
+		return nil, errors.New("survey_type, indicator_name, and unit are required")
+	}
+	id, _ := uuid.NewV7()
+	var projID, frameID, opID, adminID pgtype.UUID
+	if in.ProjectID != nil {
+		projID = pgtype.UUID{Bytes: *in.ProjectID, Valid: true}
+	}
+	if in.SpiderFrameID != nil {
+		frameID = pgtype.UUID{Bytes: *in.SpiderFrameID, Valid: true}
+	}
+	if in.SurveyedByOperatorID != nil {
+		opID = pgtype.UUID{Bytes: *in.SurveyedByOperatorID, Valid: true}
+	}
+	if in.EnteredByAdminID != nil {
+		adminID = pgtype.UUID{Bytes: *in.EnteredByAdminID, Valid: true}
+	}
+	surveyDate := in.SurveyDate
+	if surveyDate.IsZero() {
+		surveyDate = time.Now().UTC()
+	}
+
+	rec, err := s.store.CreateSurveyRecord(ctx, store.CreateSurveyRecordParams{
+		ID:                   id,
+		ProjectID:            projID,
+		SpiderFrameID:        frameID,
+		SurveyedByOperatorID: opID,
+		EnteredByAdminID:     adminID,
+		SurveyType:           in.SurveyType,
+		IndicatorName:        in.IndicatorName,
+		MeasuredValue:        decimalutil.ToNumeric(in.MeasuredValue),
+		Unit:                 in.Unit,
+		RawDataUrl:           pgtype.Text{String: in.RawDataURL, Valid: in.RawDataURL != ""},
+		SurveyDate:           pgtype.Date{Time: surveyDate, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to record survey: %w", err)
+	}
+	return &rec, nil
+}
+
+// ListSurveys lists scientific field survey records, optionally filtered by project_id.
+func (s *Service) ListSurveys(ctx context.Context, projectID *uuid.UUID, limit, offset int32) ([]store.SurveyRecords, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if projectID != nil && *projectID != uuid.Nil {
+		return s.store.ListSurveyRecordsByProject(ctx, store.ListSurveyRecordsByProjectParams{
+			ProjectID: pgtype.UUID{Bytes: *projectID, Valid: true},
+			Limit:     limit,
+			Offset:    offset,
+		})
+	}
+	return s.store.ListSurveyRecords(ctx, store.ListSurveyRecordsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+}
