@@ -1241,3 +1241,97 @@ func (q *Queries) UpdateCompanySettings(ctx context.Context, arg UpdateCompanySe
 	)
 	return i, err
 }
+
+
+const createB2BPackage = `-- name: CreateB2BPackage :one
+INSERT INTO b2b_packages (
+    id, sku_code, name, package_type, currency_code, price_amount,
+    spider_frames_count, coral_fragments_count, tree_seedlings_count,
+    includes_plaque, includes_dashboard, is_active
+) VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9,
+    $10, $11, $12
+) RETURNING id, sku_code, name, package_type, currency_code, price_amount, spider_frames_count, coral_fragments_count, tree_seedlings_count, includes_plaque, includes_dashboard, is_active, created_at
+`
+
+type CreateB2BPackageParams struct {
+	ID                  uuid.UUID      `json:"id"`
+	SkuCode             string         `json:"sku_code"`
+	Name                string         `json:"name"`
+	PackageType         B2bPackageType `json:"package_type"`
+	CurrencyCode        string         `json:"currency_code"`
+	PriceAmount         pgtype.Numeric `json:"price_amount"`
+	SpiderFramesCount   int32          `json:"spider_frames_count"`
+	CoralFragmentsCount int32          `json:"coral_fragments_count"`
+	TreeSeedlingsCount  int32          `json:"tree_seedlings_count"`
+	IncludesPlaque      bool           `json:"includes_plaque"`
+	IncludesDashboard   bool           `json:"includes_dashboard"`
+	IsActive            bool           `json:"is_active"`
+}
+
+func (q *Queries) CreateB2BPackage(ctx context.Context, arg CreateB2BPackageParams) (B2bPackages, error) {
+	row := q.db.QueryRow(ctx, createB2BPackage,
+		arg.ID,
+		arg.SkuCode,
+		arg.Name,
+		arg.PackageType,
+		arg.CurrencyCode,
+		arg.PriceAmount,
+		arg.SpiderFramesCount,
+		arg.CoralFragmentsCount,
+		arg.TreeSeedlingsCount,
+		arg.IncludesPlaque,
+		arg.IncludesDashboard,
+		arg.IsActive,
+	)
+	var i B2bPackages
+	err := row.Scan(
+		&i.ID,
+		&i.SkuCode,
+		&i.Name,
+		&i.PackageType,
+		&i.CurrencyCode,
+		&i.PriceAmount,
+		&i.SpiderFramesCount,
+		&i.CoralFragmentsCount,
+		&i.TreeSeedlingsCount,
+		&i.IncludesPlaque,
+		&i.IncludesDashboard,
+		&i.IsActive,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateB2BContractStatus = `-- name: UpdateB2BContractStatus :one
+UPDATE b2b_contracts
+SET status = $2
+WHERE id = $1
+RETURNING id, company_id, package_id, renewed_from_contract_id, created_by_member_id, status, currency_code, contract_value, start_date, end_date, auto_renew, created_at
+`
+
+type UpdateB2BContractStatusParams struct {
+	ID     uuid.UUID      `json:"id"`
+	Status ContractStatus `json:"status"`
+}
+
+func (q *Queries) UpdateB2BContractStatus(ctx context.Context, arg UpdateB2BContractStatusParams) (B2bContracts, error) {
+	row := q.db.QueryRow(ctx, updateB2BContractStatus, arg.ID, arg.Status)
+	var i B2bContracts
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.PackageID,
+		&i.RenewedFromContractID,
+		&i.CreatedByMemberID,
+		&i.Status,
+		&i.CurrencyCode,
+		&i.ContractValue,
+		&i.StartDate,
+		&i.EndDate,
+		&i.AutoRenew,
+		&i.CreatedAt,
+	)
+	return i, err
+}

@@ -207,3 +207,21 @@ SET mandatory_framework = COALESCE(sqlc.narg('mandatory_framework'), mandatory_f
     send_monthly_cleaning_cert = COALESCE(sqlc.narg('send_monthly_cleaning_cert'), send_monthly_cleaning_cert)
 WHERE id = $1
 RETURNING *;
+
+
+-- name: CreateB2BPackage :one
+INSERT INTO b2b_packages (
+    id, sku_code, name, package_type, currency_code, price_amount,
+    spider_frames_count, coral_fragments_count, tree_seedlings_count,
+    includes_plaque, includes_dashboard, is_active
+) VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9,
+    $10, $11, $12
+) RETURNING *;
+
+-- name: UpdateB2BContractStatus :one
+UPDATE b2b_contracts
+SET status = $2
+WHERE id = $1
+RETURNING *;

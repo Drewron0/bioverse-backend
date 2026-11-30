@@ -40,6 +40,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware, userMiddleware f
 		protected.Post("/v1/admin/b2b/companies/{id}/members", h.handleAddMember)
 		protected.Get("/v1/admin/b2b/companies/{id}/members", h.handleListMembers)
 		protected.Post("/v1/admin/b2b/companies/{id}/contracts", h.handleCreateContract)
+		protected.Patch("/v1/admin/b2b/contracts/{id}/status", h.handleAdminUpdateContractStatus)
+		protected.Post("/v1/admin/b2b/packages", h.handleAdminCreatePackage)
+		protected.Get("/v1/admin/b2b/packages", h.handleListPackages)
 		protected.Post("/v1/admin/b2b/companies/{id}/esg/metrics", h.handleRecordESGMetric)
 		protected.Post("/v1/admin/b2b/companies/{id}/esg/reports", h.handleGenerateESGReport)
 		protected.Get("/v1/admin/b2b/companies/{id}/esg/reports", h.handleListESGReports)
@@ -51,6 +54,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware, userMiddleware f
 
 		// B2B Client Web Portal (strictly tenant-scoped & RBAC-enforced)
 		portal.Get("/v1/b2b/dashboard", h.handleGetClientDashboard)
+		portal.Get("/v1/b2b/packages", h.handleListPackages)
+		portal.Get("/v1/b2b/contracts", h.handleListClientContracts)
 		portal.Get("/v1/b2b/metrics", h.handleListClientMetrics)
 		portal.Get("/v1/b2b/metrics/export", h.handleExportClientMetricsCSV)
 		portal.Get("/v1/b2b/reports", h.handleListClientReports)
@@ -962,4 +967,103 @@ func (h *Handler) handleListClientSurveys(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+
+type createPackageRequest struct {
+	SKUCode             string               `json:"sku_code"`
+	Name                string               `json:"name"`
+	PackageType         store.B2bPackageType `json:"package_type"`
+	CurrencyCode        string               `json:"currency_code,omitempty"`
+	PriceAmount         decimal.Decimal      `json:"price_amount"`
+	SpiderFramesCount   int32                `json:"spider_frames_count"`
+	CoralFragmentsCount int32                `json:"coral_fragments_count"`
+	TreeSeedlingsCount  int32                `json:"tree_seedlings_count,omitempty"`
+	IncludesPlaque      bool                 `json:"includes_plaque"`
+	IncludesDashboard   bool                 `json:"includes_dashboard"`
+}
+
+func (h *Handler) handleAdminCreatePackage(w http.ResponseWriter, r *http.Request) {
+	var req createPackageRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if strings.TrimSpace(req.SKUCode) == "" || strings.TrimSpace(req.Name) == "" || req.PackageType == "" {
+		httperr.BadRequest(w, r, "sku_code, name, and package_type are required", nil)
+		return
+	}
+
+	pkg, err := h.service.CreateB2BPackage(r.Context(), CreateB2BPackageInput{
+		SKUCode:             strings.TrimSpace(req.SKUCode),
+		Name:                strings.TrimSpace(req.Name),
+		PackageType:         req.PackageType,
+		CurrencyCode:        strings.TrimSpace(req.CurrencyCode),
+		PriceAmount:         req.PriceAmount,
+		SpiderFramesCount:   req.SpiderFramesCount,
+		CoralFragmentsCount: req.CoralFragmentsCount,
+		TreeSeedlingsCount:  req.TreeSeedlingsCount,
+		IncludesPlaque:      req.IncludesPlaque,
+		IncludesDashboard:   req.IncludesDashboard,
+	})
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, pkg)
+}
+
+func (h *Handler) handleListPackages(w http.ResponseWriter, r *http.Request) {
+	pkgs, err := h.service.ListActivePackages(r.Context())
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	if pkgs == nil {
+		pkgs = []store.B2bPackages{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": pkgs})
+}
+
+func (h *Handler) handleListClientContracts(w http.ResponseWriter, r *http.Request) {
+	member, ok := h.resolvePortalMember(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListCompanyContracts(r.Context(), member.CompanyID)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type updateContractStatusRequest struct {
+	Status store.ContractStatus `json:"status"`
+}
+
+func (h *Handler) handleAdminUpdateContractStatus(w http.ResponseWriter, r *http.Request) {
+	contractID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid contract UUID", nil)
+		return
+	}
+	var req updateContractStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	switch req.Status {
+	case store.ContractStatusDraft, store.ContractStatusPendingPayment, store.ContractStatusActive, store.ContractStatusExpired, store.ContractStatusTerminated:
+	default:
+		httperr.BadRequest(w, r, "Invalid contract status", nil)
+		return
+	}
+
+	updated, err := h.service.UpdateContractStatus(r.Context(), contractID, req.Status)
+	if err != nil {
+		httperr.NotFound(w, r, "Contract not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }

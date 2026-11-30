@@ -730,3 +730,75 @@ func (s *Service) ListCompanySurveyRecords(ctx context.Context, companyID uuid.U
 	}
 	return items, nil
 }
+
+
+// CreateB2BPackageInput defines corporate sponsorship package tiers.
+type CreateB2BPackageInput struct {
+	SKUCode             string
+	Name                string
+	PackageType         store.B2bPackageType
+	CurrencyCode        string
+	PriceAmount         decimal.Decimal
+	SpiderFramesCount   int32
+	CoralFragmentsCount int32
+	TreeSeedlingsCount  int32
+	IncludesPlaque      bool
+	IncludesDashboard   bool
+}
+
+// CreateB2BPackage creates a corporate sponsorship package tier.
+func (s *Service) CreateB2BPackage(ctx context.Context, in CreateB2BPackageInput) (*store.B2bPackages, error) {
+	if in.SKUCode == "" || in.Name == "" {
+		return nil, errors.New("sku_code and name are required")
+	}
+	currency := in.CurrencyCode
+	if currency == "" {
+		currency = "USD"
+	}
+	id, _ := uuid.NewV7()
+	pkg, err := s.store.CreateB2BPackage(ctx, store.CreateB2BPackageParams{
+		ID:                  id,
+		SkuCode:             in.SKUCode,
+		Name:                in.Name,
+		PackageType:         in.PackageType,
+		CurrencyCode:        currency,
+		PriceAmount:         decimalutil.ToNumeric(in.PriceAmount),
+		SpiderFramesCount:   in.SpiderFramesCount,
+		CoralFragmentsCount: in.CoralFragmentsCount,
+		TreeSeedlingsCount:  in.TreeSeedlingsCount,
+		IncludesPlaque:      in.IncludesPlaque,
+		IncludesDashboard:   in.IncludesDashboard,
+		IsActive:            true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create b2b package: %w", err)
+	}
+	return &pkg, nil
+}
+
+// ListCompanyContracts lists sponsorship contracts for a corporate tenant.
+func (s *Service) ListCompanyContracts(ctx context.Context, companyID uuid.UUID) ([]store.ListContractsByCompanyIDRow, error) {
+	items, err := s.store.ListContractsByCompanyID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.ListContractsByCompanyIDRow{}
+	}
+	return items, nil
+}
+
+// UpdateContractStatus transitions a corporate contract status (draft, active, expired, cancelled).
+func (s *Service) UpdateContractStatus(ctx context.Context, contractID uuid.UUID, status store.ContractStatus) (*store.B2bContracts, error) {
+	rec, err := s.store.UpdateB2BContractStatus(ctx, store.UpdateB2BContractStatusParams{
+		ID:     contractID,
+		Status: status,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errors.New("contract not found")
+		}
+		return nil, fmt.Errorf("failed to update contract status: %w", err)
+	}
+	return &rec, nil
+}

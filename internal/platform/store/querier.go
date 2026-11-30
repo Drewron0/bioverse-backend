@@ -20,6 +20,7 @@ type Querier interface {
 	CountActiveCoralFragmentsByUserID(ctx context.Context, adoptedByUserID pgtype.UUID) (int64, error)
 	CreateAdminToken(ctx context.Context, arg CreateAdminTokenParams) (CreateAdminTokenRow, error)
 	CreateB2BContract(ctx context.Context, arg CreateB2BContractParams) (B2bContracts, error)
+	CreateB2BPackage(ctx context.Context, arg CreateB2BPackageParams) (B2bPackages, error)
 	CreateCommunityGroup(ctx context.Context, arg CreateCommunityGroupParams) (CommunityGroups, error)
 	CreateCompany(ctx context.Context, arg CreateCompanyParams) (Companies, error)
 	CreateCompanyMember(ctx context.Context, arg CreateCompanyMemberParams) (CompanyMembers, error)
@@ -173,6 +174,7 @@ type Querier interface {
 	SpendUserPoints(ctx context.Context, arg SpendUserPointsParams) (SpendUserPointsRow, error)
 	UnlockUserPoints(ctx context.Context, arg UnlockUserPointsParams) (UnlockUserPointsRow, error)
 	UpdateAdminMFASecret(ctx context.Context, arg UpdateAdminMFASecretParams) error
+	UpdateB2BContractStatus(ctx context.Context, arg UpdateB2BContractStatusParams) (B2bContracts, error)
 	UpdateCompanySettings(ctx context.Context, arg UpdateCompanySettingsParams) (Companies, error)
 	UpdateConservationProject(ctx context.Context, arg UpdateConservationProjectParams) (ConservationProjects, error)
 	UpdateConservationZone(ctx context.Context, arg UpdateConservationZoneParams) (ConservationZones, error)
