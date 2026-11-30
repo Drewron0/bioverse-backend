@@ -2030,6 +2030,117 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/admin/fieldops/telemetry:
+    post:
+      tags:
+        - Admin Field Operations
+      summary: Record subsea marine telemetry reading (Admin only)
+      description: Records water temperature, salinity (PSU), visibility (meters), and camera station telemetry for a conservation zone or spider frame.
+      operationId: recordSubseaTelemetry
+      security:
+        - AdminBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - zone_id
+                - water_temperature_celsius
+                - salinity_psu
+                - visibility_meters
+              properties:
+                zone_id:
+                  type: string
+                  format: uuid
+                spider_frame_id:
+                  type: string
+                  format: uuid
+                recorded_by_operator_id:
+                  type: string
+                  format: uuid
+                water_temperature_celsius:
+                  type: string
+                  example: "28.40"
+                temperature_status:
+                  type: string
+                  example: optimal
+                salinity_psu:
+                  type: string
+                  example: "34.50"
+                visibility_meters:
+                  type: string
+                  example: "18.00"
+                camera_station_code:
+                  type: string
+                  example: CAM-TL-01
+                recorded_at:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Telemetry reading recorded
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      tags:
+        - Admin Field Operations
+      summary: List subsea marine telemetry readings (Admin only)
+      description: Lists recent subsea marine sensor readings, optionally filtered by zone_id.
+      operationId: listSubseaTelemetry
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: zone_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Telemetry readings list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/admin/fieldops/payouts:
     post:
       tags:
@@ -2474,6 +2585,519 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/EsgReportDetail'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/b2b/service-requests/{id}/complete:
+    post:
+      tags:
+        - Admin B2B Management
+      summary: Complete a corporate field service request (Admin only)
+      description: Marks a corporate plaque cleaning or inspection request completed and updates spider frame cleaning status.
+      operationId: adminCompleteB2BServiceRequest
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assigned_operator_id:
+                  type: string
+                  format: uuid
+                result_media_url:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Service request completed
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/metrics:
+    get:
+      tags:
+        - B2B Portal
+      summary: List corporate ESG biodiversity metrics and SROI
+      description: Returns POJK 51 / GRI 101 biodiversity metrics and live SROI valuation for the authenticated corporate tenant.
+      operationId: listCorporateMetrics
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fiscal_year
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Corporate ESG metrics and SROI
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/metrics/export:
+    get:
+      tags:
+        - B2B Portal
+      summary: Export corporate ESG metrics as CSV
+      description: Generates and downloads an RFC 4180 CSV file containing the company's ESG biodiversity metrics.
+      operationId: exportCorporateMetricsCSV
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fiscal_year
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: CSV dataset download
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/reports/generate:
+    post:
+      tags:
+        - B2B Portal
+      summary: Generate corporate ESG audit report
+      description: Creates a quarterly ESG audit report record for the corporate tenant (requires corporate_admin or esg_manager role).
+      operationId: generateCorporateReport
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - fiscal_year
+                - fiscal_quarter
+              properties:
+                title:
+                  type: string
+                fiscal_year:
+                  type: integer
+                fiscal_quarter:
+                  type: integer
+                  minimum: 1
+                  maximum: 4
+      responses:
+        '201':
+          description: ESG report generated with PDF, CSV, and ZIP download links
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/reports/{id}/download:
+    get:
+      tags:
+        - B2B Portal
+      summary: Download corporate ESG audit report (PDF, CSV, or ZIP)
+      description: Dynamically compiles and downloads the corporate ESG audit report in PDF, CSV, or full ZIP audit bundle format.
+      operationId: downloadCorporateReport
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pdf, csv, zip]
+            default: pdf
+      responses:
+        '200':
+          description: Generated report artifact
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/visual-proof:
+    get:
+      tags:
+        - B2B Portal
+      summary: Corporate visual proof, GPS EXIF, and subsea telemetry
+      description: Returns tenant-scoped spider frames, 4K milestone photo evidences with GPS/EXIF metadata, and subsea marine sensor telemetry.
+      operationId: getCorporateVisualProof
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Corporate visual proof payload
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/media-archive.zip:
+    get:
+      tags:
+        - B2B Portal
+      summary: Download corporate visual proof & telemetry ZIP archive
+      description: Exports a ZIP archive containing visual proof index CSV, EXIF metadata JSON, and subsea telemetry CSV.
+      operationId: downloadCorporateMediaArchive
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Visual proof ZIP archive
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/brand-assets:
+    get:
+      tags:
+        - B2B Portal
+      summary: Corporate brand assets, subsea plaques, and cleaning logs
+      description: Returns company logo, sponsored frames with 3D plaque preview metadata, corporate PR assets, and plaque cleaning history.
+      operationId: getCorporateBrandAssets
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Corporate brand assets and plaque logs
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/pr-kit:
+    get:
+      tags:
+        - B2B Portal
+      summary: Download corporate PR media kit ZIP
+      description: Downloads a ZIP bundle containing press release template, brand assets manifest, and plaque certificates CSV.
+      operationId: downloadCorporatePRKit
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Corporate PR kit ZIP archive
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/service-requests:
+    get:
+      tags:
+        - B2B Portal
+      summary: List corporate plaque cleaning and field service requests
+      description: Lists all diver cleaning, plaque maintenance, and inspection requests for the corporate tenant.
+      operationId: listCorporateServiceRequests
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Field service requests list
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - B2B Portal
+      summary: Request diver cleaning or plaque maintenance
+      description: Submits a field service request for a company-owned spider frame (blocked for external_auditor and viewer roles).
+      operationId: createCorporateServiceRequest
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - spider_frame_id
+                - request_type
+              properties:
+                spider_frame_id:
+                  type: string
+                  format: uuid
+                request_type:
+                  type: string
+                  enum: [diver_cleaning, inspection, photo_documentation, plaque_maintenance]
+                agreed_fee_idr:
+                  type: string
+                scheduled_date:
+                  type: string
+                  format: date
+      responses:
+        '201':
+          description: Service request created
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/settings:
+    get:
+      tags:
+        - B2B Portal
+      summary: Get corporate ESG and plaque settings
+      description: Retrieves reporting framework, plaque inscription, and auditor access settings for the corporate tenant.
+      operationId: getCorporateSettings
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Corporate settings
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags:
+        - B2B Portal
+      summary: Update corporate ESG and plaque settings
+      description: Updates corporate reporting, target SROI, and plaque inscription settings (corporate_admin only).
+      operationId: updateCorporateSettings
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mandatory_framework:
+                  type: string
+                biodiversity_standard:
+                  type: string
+                reporting_frequency:
+                  type: string
+                export_format:
+                  type: string
+                external_auditor_direct_access:
+                  type: boolean
+                annual_fragment_target:
+                  type: integer
+                target_sroi_ratio:
+                  type: string
+                default_plaque_inscription_text:
+                  type: string
+                public_transparency_feed_enabled:
+                  type: boolean
+                send_monthly_cleaning_cert:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated corporate settings
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/members:
+    get:
+      tags:
+        - B2B Portal
+      summary: List corporate portal members and auditors
+      description: Lists team members and external auditor access records for the corporate tenant.
+      operationId: listCorporatePortalMembers
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Corporate members list
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - B2B Portal
+      summary: Invite corporate member or external auditor
+      description: Invites a new member or read-only external auditor to the corporate portal (corporate_admin only).
+      operationId: inviteCorporatePortalMember
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - full_name
+                - email
+                - role
+              properties:
+                full_name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                role:
+                  $ref: '#/components/schemas/B2bRole'
+                permission:
+                  type: string
+                  enum: [view_only, edit, sign_off, admin]
+      responses:
+        '201':
+          description: Member invited
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
