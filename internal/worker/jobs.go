@@ -158,3 +158,48 @@ func (j *JobRunner) ProcessDueSubscriptions(ctx context.Context, batchSize int32
 	}
 	return processedCount, nil
 }
+
+
+// DecayPetHealth reduces health_percent by 5 for virtual pets without care in the last 24 hours.
+func (j *JobRunner) DecayPetHealth(ctx context.Context) (int64, error) {
+	affected, err := j.store.DecayInactivePetHealth(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to decay inactive pet health: %w", err)
+	}
+	if affected > 0 {
+		j.logger.Info("daily pet health decay completed", slog.Int64("affected_pets", affected))
+	}
+	return affected, nil
+}
+
+// CleanupExpiredTokens purges expired and revoked user/admin tokens older than 7 days.
+func (j *JobRunner) CleanupExpiredTokens(ctx context.Context) (int64, error) {
+	userDeleted, err := j.store.CleanupExpiredUserTokens(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to cleanup expired user tokens: %w", err)
+	}
+	adminDeleted, err := j.store.CleanupExpiredAdminTokens(ctx)
+	if err != nil {
+		return userDeleted, fmt.Errorf("failed to cleanup expired admin tokens: %w", err)
+	}
+	total := userDeleted + adminDeleted
+	if total > 0 {
+		j.logger.Info("expired token cleanup completed",
+			slog.Int64("user_tokens_deleted", userDeleted),
+			slog.Int64("admin_tokens_deleted", adminDeleted),
+		)
+	}
+	return total, nil
+}
+
+// AnonymiseDeletedUsers scrubs PII from soft-deleted accounts past the 30-day UU PDP retention window.
+func (j *JobRunner) AnonymiseDeletedUsers(ctx context.Context) (int64, error) {
+	affected, err := j.store.AnonymiseDeletedUsers(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to anonymise deleted users: %w", err)
+	}
+	if affected > 0 {
+		j.logger.Info("UU PDP deleted user anonymisation completed", slog.Int64("anonymised_users", affected))
+	}
+	return affected, nil
+}

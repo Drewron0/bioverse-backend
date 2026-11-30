@@ -13,7 +13,10 @@ import (
 
 type Querier interface {
 	AdvanceSubscriptionBillingCycle(ctx context.Context, arg AdvanceSubscriptionBillingCycleParams) (DonationSubscriptions, error)
+	AnonymiseDeletedUsers(ctx context.Context) (int64, error)
 	ClaimSponsoredQuota(ctx context.Context, id uuid.UUID) (SponsoredAdoptionQuotas, error)
+	CleanupExpiredAdminTokens(ctx context.Context) (int64, error)
+	CleanupExpiredUserTokens(ctx context.Context) (int64, error)
 	ClearUserPrimaryPets(ctx context.Context, userID uuid.UUID) error
 	CompleteFieldServiceRequest(ctx context.Context, arg CompleteFieldServiceRequestParams) (FieldServiceRequests, error)
 	ConfirmAdminMFA(ctx context.Context, id uuid.UUID) error
@@ -58,6 +61,7 @@ type Querier interface {
 	CreateUserToken(ctx context.Context, arg CreateUserTokenParams) (CreateUserTokenRow, error)
 	CreateVirtualPet(ctx context.Context, arg CreateVirtualPetParams) (VirtualPets, error)
 	CreditUserPoints(ctx context.Context, arg CreditUserPointsParams) (CreditUserPointsRow, error)
+	DecayInactivePetHealth(ctx context.Context) (int64, error)
 	DecrementUserInventoryItem(ctx context.Context, arg DecrementUserInventoryItemParams) (UserDigitalInventories, error)
 	DeleteNewsArticle(ctx context.Context, id uuid.UUID) error
 	EquipVirtualPetProduct(ctx context.Context, arg EquipVirtualPetProductParams) (VirtualPets, error)

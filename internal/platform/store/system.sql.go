@@ -269,3 +269,69 @@ func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([
 	}
 	return items, nil
 }
+
+
+const decayInactivePetHealth = `-- name: DecayInactivePetHealth :execrows
+UPDATE virtual_pets
+SET health_percent = GREATEST(0, health_percent - 5)
+WHERE health_percent > 0
+  AND (last_interacted_at IS NULL OR last_interacted_at < NOW() - INTERVAL '24 hours')
+`
+
+func (q *Queries) DecayInactivePetHealth(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, decayInactivePetHealth)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cleanupExpiredUserTokens = `-- name: CleanupExpiredUserTokens :execrows
+DELETE FROM user_tokens
+WHERE expires_at < NOW() - INTERVAL '7 days'
+   OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '7 days')
+`
+
+func (q *Queries) CleanupExpiredUserTokens(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, cleanupExpiredUserTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cleanupExpiredAdminTokens = `-- name: CleanupExpiredAdminTokens :execrows
+DELETE FROM admin_tokens
+WHERE expires_at < NOW() - INTERVAL '7 days'
+   OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '7 days')
+`
+
+func (q *Queries) CleanupExpiredAdminTokens(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, cleanupExpiredAdminTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const anonymiseDeletedUsers = `-- name: AnonymiseDeletedUsers :execrows
+UPDATE users
+SET full_name = 'Deleted User',
+    email = 'deleted-' || id::text || '@anonymised.bioverse.invalid',
+    password_hash = NULL,
+    google_id = NULL,
+    phone_number = NULL,
+    date_of_birth = NULL,
+    avatar_url = NULL
+WHERE deleted_at IS NOT NULL
+  AND deleted_at < NOW() - INTERVAL '30 days'
+  AND email NOT LIKE '%@anonymised.bioverse.invalid'
+`
+
+func (q *Queries) AnonymiseDeletedUsers(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, anonymiseDeletedUsers)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
