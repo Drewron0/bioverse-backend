@@ -802,3 +802,129 @@ func (s *Service) UpdateContractStatus(ctx context.Context, contractID uuid.UUID
 	}
 	return &rec, nil
 }
+
+
+// CreateSponsorshipInvoiceInput defines a corporate sponsorship billing invoice payload.
+type CreateSponsorshipInvoiceInput struct {
+	CompanyID               uuid.UUID
+	ContractID              uuid.UUID
+	CreatedByMemberID       uuid.UUID
+	SponsoredFramesCount    int32
+	SponsoredFragmentsCount int32
+	CurrencyCode            string
+	TotalAmount             decimal.Decimal
+	SettlementCurrencyCode  string
+	SettlementAmount        decimal.Decimal
+	FxRateSnapshot          decimal.Decimal
+	PaymentMethod           store.PaymentMethodType
+	PaymentProvider         string
+	ExternalGatewayRef      string
+	InvoicePDFURL           string
+	DueDate                 time.Time
+}
+
+// CreateSponsorshipInvoice generates a B2B sponsorship invoice with FX settlement snapshot.
+func (s *Service) CreateSponsorshipInvoice(ctx context.Context, in CreateSponsorshipInvoiceInput) (*store.B2bSponsorshipInvoices, error) {
+	invID, _ := uuid.NewV7()
+	currency := in.CurrencyCode
+	if currency == "" {
+		currency = "USD"
+	}
+	settleCurr := in.SettlementCurrencyCode
+	if settleCurr == "" {
+		settleCurr = "IDR"
+	}
+	fxRate := in.FxRateSnapshot
+	if fxRate.LessThanOrEqual(decimal.Zero) {
+		fxRate = decimal.NewFromInt(1)
+	}
+	settleAmt := in.SettlementAmount
+	if settleAmt.LessThanOrEqual(decimal.Zero) {
+		settleAmt = in.TotalAmount.Mul(fxRate).Round(2)
+	}
+	provider := in.PaymentProvider
+	if provider == "" {
+		provider = "bank_transfer"
+	}
+	dueDate := in.DueDate
+	if dueDate.IsZero() {
+		dueDate = time.Now().UTC().AddDate(0, 0, 14)
+	}
+	invNum := fmt.Sprintf("INV-B2B-%s-%s", time.Now().UTC().Format("20060102"), strings.ToUpper(invID.String()[:6]))
+
+	rec, err := s.store.CreateB2BSponsorshipInvoice(ctx, store.CreateB2BSponsorshipInvoiceParams{
+		ID:                      invID,
+		InvoiceNumber:           invNum,
+		CompanyID:               in.CompanyID,
+		ContractID:              in.ContractID,
+		CreatedByMemberID:       in.CreatedByMemberID,
+		SponsoredFramesCount:    in.SponsoredFramesCount,
+		SponsoredFragmentsCount: in.SponsoredFragmentsCount,
+		CurrencyCode:            currency,
+		TotalAmount:             decimalutil.ToNumeric(in.TotalAmount),
+		SettlementCurrencyCode:  settleCurr,
+		SettlementAmount:        decimalutil.ToNumeric(settleAmt),
+		FxRateSnapshot:          decimalutil.ToNumeric(fxRate),
+		PaymentMethod:           in.PaymentMethod,
+		PaymentProvider:         provider,
+		Status:                  store.PaymentStatusPending,
+		ExternalGatewayRef:      pgtype.Text{String: in.ExternalGatewayRef, Valid: in.ExternalGatewayRef != ""},
+		InvoicePdfUrl:           pgtype.Text{String: in.InvoicePDFURL, Valid: in.InvoicePDFURL != ""},
+		PaymentProofUrl:         pgtype.Text{Valid: false},
+		DueDate:                 pgtype.Date{Time: dueDate, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create sponsorship invoice: %w", err)
+	}
+	return &rec, nil
+}
+
+// ListCompanyInvoices lists all sponsorship invoices for a company.
+func (s *Service) ListCompanyInvoices(ctx context.Context, companyID uuid.UUID) ([]store.B2bSponsorshipInvoices, error) {
+	items, err := s.store.ListB2BSponsorshipInvoicesByCompany(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.B2bSponsorshipInvoices{}
+	}
+	return items, nil
+}
+
+// MarkInvoicePaid marks a B2B sponsorship invoice as paid and links provisioned spider frames to the company.
+func (s *Service) MarkInvoicePaid(ctx context.Context, invoiceID uuid.UUID, paymentProofURL, externalRef string, frameIDs []uuid.UUID) (*store.B2bSponsorshipInvoices, error) {
+	var updated store.B2bSponsorshipInvoices
+	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		txStore := store.New(tx)
+		rec, err := txStore.MarkB2BInvoicePaid(ctx, store.MarkB2BInvoicePaidParams{
+			ID:                 invoiceID,
+			PaymentProofUrl:    pgtype.Text{String: strings.TrimSpace(paymentProofURL), Valid: strings.TrimSpace(paymentProofURL) != ""},
+			ExternalGatewayRef: pgtype.Text{String: strings.TrimSpace(externalRef), Valid: strings.TrimSpace(externalRef) != ""},
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errors.New("invoice not found")
+			}
+			return fmt.Errorf("failed to mark invoice paid: %w", err)
+		}
+		updated = rec
+
+		for _, fid := range frameIDs {
+			if fid == uuid.Nil {
+				continue
+			}
+			if err := txStore.LinkSpiderFrameToCompanyInvoice(ctx, store.LinkSpiderFrameToCompanyInvoiceParams{
+				ID:                   fid,
+				CompanyID:            pgtype.UUID{Bytes: rec.CompanyID, Valid: true},
+				SponsorshipInvoiceID: pgtype.UUID{Bytes: rec.ID, Valid: true},
+			}); err != nil {
+				return fmt.Errorf("failed to link frame %s to invoice: %w", fid, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}

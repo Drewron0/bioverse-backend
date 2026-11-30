@@ -1335,3 +1335,203 @@ func (q *Queries) UpdateB2BContractStatus(ctx context.Context, arg UpdateB2BCont
 	)
 	return i, err
 }
+
+
+const createB2BSponsorshipInvoice = `-- name: CreateB2BSponsorshipInvoice :one
+INSERT INTO b2b_sponsorship_invoices (
+    id, invoice_number, company_id, contract_id, created_by_member_id,
+    sponsored_frames_count, sponsored_fragments_count, currency_code,
+    total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot,
+    payment_method, payment_provider, status, external_gateway_ref,
+    invoice_pdf_url, payment_proof_url, due_date
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8,
+    $9, $10, $11, $12,
+    $13, $14, $15, $16,
+    $17, $18, $19
+) RETURNING id, invoice_number, company_id, contract_id, created_by_member_id, sponsored_frames_count, sponsored_fragments_count, currency_code, total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot, payment_method, payment_provider, status, external_gateway_ref, invoice_pdf_url, payment_proof_url, due_date, paid_at, created_at
+`
+
+type CreateB2BSponsorshipInvoiceParams struct {
+	ID                      uuid.UUID         `json:"id"`
+	InvoiceNumber           string            `json:"invoice_number"`
+	CompanyID               uuid.UUID         `json:"company_id"`
+	ContractID              uuid.UUID         `json:"contract_id"`
+	CreatedByMemberID       uuid.UUID         `json:"created_by_member_id"`
+	SponsoredFramesCount    int32             `json:"sponsored_frames_count"`
+	SponsoredFragmentsCount int32             `json:"sponsored_fragments_count"`
+	CurrencyCode            string            `json:"currency_code"`
+	TotalAmount             pgtype.Numeric    `json:"total_amount"`
+	SettlementCurrencyCode  string            `json:"settlement_currency_code"`
+	SettlementAmount        pgtype.Numeric    `json:"settlement_amount"`
+	FxRateSnapshot          pgtype.Numeric    `json:"fx_rate_snapshot"`
+	PaymentMethod           PaymentMethodType `json:"payment_method"`
+	PaymentProvider         string            `json:"payment_provider"`
+	Status                  PaymentStatus     `json:"status"`
+	ExternalGatewayRef      pgtype.Text       `json:"external_gateway_ref"`
+	InvoicePdfUrl           pgtype.Text       `json:"invoice_pdf_url"`
+	PaymentProofUrl         pgtype.Text       `json:"payment_proof_url"`
+	DueDate                 pgtype.Date       `json:"due_date"`
+}
+
+func (q *Queries) CreateB2BSponsorshipInvoice(ctx context.Context, arg CreateB2BSponsorshipInvoiceParams) (B2bSponsorshipInvoices, error) {
+	row := q.db.QueryRow(ctx, createB2BSponsorshipInvoice,
+		arg.ID,
+		arg.InvoiceNumber,
+		arg.CompanyID,
+		arg.ContractID,
+		arg.CreatedByMemberID,
+		arg.SponsoredFramesCount,
+		arg.SponsoredFragmentsCount,
+		arg.CurrencyCode,
+		arg.TotalAmount,
+		arg.SettlementCurrencyCode,
+		arg.SettlementAmount,
+		arg.FxRateSnapshot,
+		arg.PaymentMethod,
+		arg.PaymentProvider,
+		arg.Status,
+		arg.ExternalGatewayRef,
+		arg.InvoicePdfUrl,
+		arg.PaymentProofUrl,
+		arg.DueDate,
+	)
+	var i B2bSponsorshipInvoices
+	err := row.Scan(
+		&i.ID,
+		&i.InvoiceNumber,
+		&i.CompanyID,
+		&i.ContractID,
+		&i.CreatedByMemberID,
+		&i.SponsoredFramesCount,
+		&i.SponsoredFragmentsCount,
+		&i.CurrencyCode,
+		&i.TotalAmount,
+		&i.SettlementCurrencyCode,
+		&i.SettlementAmount,
+		&i.FxRateSnapshot,
+		&i.PaymentMethod,
+		&i.PaymentProvider,
+		&i.Status,
+		&i.ExternalGatewayRef,
+		&i.InvoicePdfUrl,
+		&i.PaymentProofUrl,
+		&i.DueDate,
+		&i.PaidAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listB2BSponsorshipInvoicesByCompany = `-- name: ListB2BSponsorshipInvoicesByCompany :many
+SELECT id, invoice_number, company_id, contract_id, created_by_member_id, sponsored_frames_count, sponsored_fragments_count, currency_code, total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot, payment_method, payment_provider, status, external_gateway_ref, invoice_pdf_url, payment_proof_url, due_date, paid_at, created_at
+FROM b2b_sponsorship_invoices
+WHERE company_id = $1
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListB2BSponsorshipInvoicesByCompany(ctx context.Context, companyID uuid.UUID) ([]B2bSponsorshipInvoices, error) {
+	rows, err := q.db.Query(ctx, listB2BSponsorshipInvoicesByCompany, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []B2bSponsorshipInvoices
+	for rows.Next() {
+		var i B2bSponsorshipInvoices
+		if err := rows.Scan(
+			&i.ID,
+			&i.InvoiceNumber,
+			&i.CompanyID,
+			&i.ContractID,
+			&i.CreatedByMemberID,
+			&i.SponsoredFramesCount,
+			&i.SponsoredFragmentsCount,
+			&i.CurrencyCode,
+			&i.TotalAmount,
+			&i.SettlementCurrencyCode,
+			&i.SettlementAmount,
+			&i.FxRateSnapshot,
+			&i.PaymentMethod,
+			&i.PaymentProvider,
+			&i.Status,
+			&i.ExternalGatewayRef,
+			&i.InvoicePdfUrl,
+			&i.PaymentProofUrl,
+			&i.DueDate,
+			&i.PaidAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markB2BInvoicePaid = `-- name: MarkB2BInvoicePaid :one
+UPDATE b2b_sponsorship_invoices
+SET status = 'paid',
+    payment_proof_url = COALESCE($2, payment_proof_url),
+    external_gateway_ref = COALESCE($3, external_gateway_ref),
+    paid_at = NOW()
+WHERE id = $1
+RETURNING id, invoice_number, company_id, contract_id, created_by_member_id, sponsored_frames_count, sponsored_fragments_count, currency_code, total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot, payment_method, payment_provider, status, external_gateway_ref, invoice_pdf_url, payment_proof_url, due_date, paid_at, created_at
+`
+
+type MarkB2BInvoicePaidParams struct {
+	ID                 uuid.UUID   `json:"id"`
+	PaymentProofUrl    pgtype.Text `json:"payment_proof_url"`
+	ExternalGatewayRef pgtype.Text `json:"external_gateway_ref"`
+}
+
+func (q *Queries) MarkB2BInvoicePaid(ctx context.Context, arg MarkB2BInvoicePaidParams) (B2bSponsorshipInvoices, error) {
+	row := q.db.QueryRow(ctx, markB2BInvoicePaid, arg.ID, arg.PaymentProofUrl, arg.ExternalGatewayRef)
+	var i B2bSponsorshipInvoices
+	err := row.Scan(
+		&i.ID,
+		&i.InvoiceNumber,
+		&i.CompanyID,
+		&i.ContractID,
+		&i.CreatedByMemberID,
+		&i.SponsoredFramesCount,
+		&i.SponsoredFragmentsCount,
+		&i.CurrencyCode,
+		&i.TotalAmount,
+		&i.SettlementCurrencyCode,
+		&i.SettlementAmount,
+		&i.FxRateSnapshot,
+		&i.PaymentMethod,
+		&i.PaymentProvider,
+		&i.Status,
+		&i.ExternalGatewayRef,
+		&i.InvoicePdfUrl,
+		&i.PaymentProofUrl,
+		&i.DueDate,
+		&i.PaidAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const linkSpiderFrameToCompanyInvoice = `-- name: LinkSpiderFrameToCompanyInvoice :exec
+UPDATE spider_frames
+SET company_id = $2,
+    sponsorship_invoice_id = $3
+WHERE id = $1 AND (company_id IS NULL OR company_id = $2)
+`
+
+type LinkSpiderFrameToCompanyInvoiceParams struct {
+	ID                   uuid.UUID   `json:"id"`
+	CompanyID            pgtype.UUID `json:"company_id"`
+	SponsorshipInvoiceID pgtype.UUID `json:"sponsorship_invoice_id"`
+}
+
+func (q *Queries) LinkSpiderFrameToCompanyInvoice(ctx context.Context, arg LinkSpiderFrameToCompanyInvoiceParams) error {
+	_, err := q.db.Exec(ctx, linkSpiderFrameToCompanyInvoice, arg.ID, arg.CompanyID, arg.SponsorshipInvoiceID)
+	return err
+}

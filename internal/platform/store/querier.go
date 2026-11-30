@@ -21,6 +21,7 @@ type Querier interface {
 	CreateAdminToken(ctx context.Context, arg CreateAdminTokenParams) (CreateAdminTokenRow, error)
 	CreateB2BContract(ctx context.Context, arg CreateB2BContractParams) (B2bContracts, error)
 	CreateB2BPackage(ctx context.Context, arg CreateB2BPackageParams) (B2bPackages, error)
+	CreateB2BSponsorshipInvoice(ctx context.Context, arg CreateB2BSponsorshipInvoiceParams) (B2bSponsorshipInvoices, error)
 	CreateCommunityGroup(ctx context.Context, arg CreateCommunityGroupParams) (CommunityGroups, error)
 	CreateCompany(ctx context.Context, arg CreateCompanyParams) (Companies, error)
 	CreateCompanyMember(ctx context.Context, arg CreateCompanyMemberParams) (CompanyMembers, error)
@@ -106,8 +107,10 @@ type Querier interface {
 	IncrementProjectFundedUnits(ctx context.Context, arg IncrementProjectFundedUnitsParams) (IncrementProjectFundedUnitsRow, error)
 	IncrementSpiderFrameFragmentsPlanted(ctx context.Context, arg IncrementSpiderFrameFragmentsPlantedParams) (IncrementSpiderFrameFragmentsPlantedRow, error)
 	LinkCompanyMemberUserByEmail(ctx context.Context, arg LinkCompanyMemberUserByEmailParams) error
+	LinkSpiderFrameToCompanyInvoice(ctx context.Context, arg LinkSpiderFrameToCompanyInvoiceParams) error
 	LinkWorkLogsToPayout(ctx context.Context, arg LinkWorkLogsToPayoutParams) error
 	ListActiveB2BPackages(ctx context.Context) ([]B2bPackages, error)
+	ListB2BSponsorshipInvoicesByCompany(ctx context.Context, companyID uuid.UUID) ([]B2bSponsorshipInvoices, error)
 	ListActiveCurrencies(ctx context.Context) ([]Currencies, error)
 	ListActiveDigitalProducts(ctx context.Context, currencyCode string) ([]ListActiveDigitalProductsRow, error)
 	ListActiveMissions(ctx context.Context) ([]ListActiveMissionsRow, error)
@@ -160,6 +163,7 @@ type Querier interface {
 	LockUserPoints(ctx context.Context, arg LockUserPointsParams) (LockUserPointsRow, error)
 	MarkAdminTokenUsed(ctx context.Context, id uuid.UUID) error
 	MarkAllNotificationsAsRead(ctx context.Context, userID uuid.UUID) error
+	MarkB2BInvoicePaid(ctx context.Context, arg MarkB2BInvoicePaidParams) (B2bSponsorshipInvoices, error)
 	MarkDonationExpired(ctx context.Context, id uuid.UUID) (Donations, error)
 	MarkNotificationAsRead(ctx context.Context, arg MarkNotificationAsReadParams) (Notifications, error)
 	MarkUserTokenUsed(ctx context.Context, id uuid.UUID) error

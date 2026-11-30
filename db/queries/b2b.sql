@@ -225,3 +225,39 @@ UPDATE b2b_contracts
 SET status = $2
 WHERE id = $1
 RETURNING *;
+
+
+-- name: CreateB2BSponsorshipInvoice :one
+INSERT INTO b2b_sponsorship_invoices (
+    id, invoice_number, company_id, contract_id, created_by_member_id,
+    sponsored_frames_count, sponsored_fragments_count, currency_code,
+    total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot,
+    payment_method, payment_provider, status, external_gateway_ref,
+    invoice_pdf_url, payment_proof_url, due_date
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8,
+    $9, $10, $11, $12,
+    $13, $14, $15, $16,
+    $17, $18, $19
+) RETURNING *;
+
+-- name: ListB2BSponsorshipInvoicesByCompany :many
+SELECT * FROM b2b_sponsorship_invoices
+WHERE company_id = $1
+ORDER BY created_at DESC;
+
+-- name: MarkB2BInvoicePaid :one
+UPDATE b2b_sponsorship_invoices
+SET status = 'paid',
+    payment_proof_url = COALESCE(sqlc.narg('payment_proof_url'), payment_proof_url),
+    external_gateway_ref = COALESCE(sqlc.narg('external_gateway_ref'), external_gateway_ref),
+    paid_at = NOW()
+WHERE id = $1
+RETURNING *;
+
+-- name: LinkSpiderFrameToCompanyInvoice :exec
+UPDATE spider_frames
+SET company_id = $2,
+    sponsorship_invoice_id = $3
+WHERE id = $1 AND (company_id IS NULL OR company_id = $2);

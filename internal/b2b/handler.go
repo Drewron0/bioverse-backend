@@ -41,6 +41,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware, userMiddleware f
 		protected.Get("/v1/admin/b2b/companies/{id}/members", h.handleListMembers)
 		protected.Post("/v1/admin/b2b/companies/{id}/contracts", h.handleCreateContract)
 		protected.Patch("/v1/admin/b2b/contracts/{id}/status", h.handleAdminUpdateContractStatus)
+		protected.Post("/v1/admin/b2b/companies/{id}/invoices", h.handleAdminCreateInvoice)
+		protected.Get("/v1/admin/b2b/companies/{id}/invoices", h.handleAdminListInvoices)
+		protected.Post("/v1/admin/b2b/invoices/{id}/mark-paid", h.handleAdminMarkInvoicePaid)
 		protected.Post("/v1/admin/b2b/packages", h.handleAdminCreatePackage)
 		protected.Get("/v1/admin/b2b/packages", h.handleListPackages)
 		protected.Post("/v1/admin/b2b/companies/{id}/esg/metrics", h.handleRecordESGMetric)
@@ -56,6 +59,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware, userMiddleware f
 		portal.Get("/v1/b2b/dashboard", h.handleGetClientDashboard)
 		portal.Get("/v1/b2b/packages", h.handleListPackages)
 		portal.Get("/v1/b2b/contracts", h.handleListClientContracts)
+		portal.Get("/v1/b2b/invoices", h.handleListClientInvoices)
 		portal.Get("/v1/b2b/metrics", h.handleListClientMetrics)
 		portal.Get("/v1/b2b/metrics/export", h.handleExportClientMetricsCSV)
 		portal.Get("/v1/b2b/reports", h.handleListClientReports)
@@ -1066,4 +1070,118 @@ func (h *Handler) handleAdminUpdateContractStatus(w http.ResponseWriter, r *http
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+
+type createInvoiceRequest struct {
+	ContractID              uuid.UUID               `json:"contract_id"`
+	CreatedByMemberID       uuid.UUID               `json:"created_by_member_id"`
+	SponsoredFramesCount    int32                   `json:"sponsored_frames_count"`
+	SponsoredFragmentsCount int32                   `json:"sponsored_fragments_count"`
+	CurrencyCode            string                  `json:"currency_code,omitempty"`
+	TotalAmount             decimal.Decimal         `json:"total_amount"`
+	SettlementCurrencyCode  string                  `json:"settlement_currency_code,omitempty"`
+	SettlementAmount        decimal.Decimal         `json:"settlement_amount,omitempty"`
+	FxRateSnapshot          decimal.Decimal         `json:"fx_rate_snapshot,omitempty"`
+	PaymentMethod           store.PaymentMethodType `json:"payment_method"`
+	PaymentProvider         string                  `json:"payment_provider,omitempty"`
+	ExternalGatewayRef      string                  `json:"external_gateway_ref,omitempty"`
+	InvoicePDFURL           string                  `json:"invoice_pdf_url,omitempty"`
+	DueDate                 string                  `json:"due_date,omitempty"`
+}
+
+func (h *Handler) handleAdminCreateInvoice(w http.ResponseWriter, r *http.Request) {
+	compID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid company UUID", nil)
+		return
+	}
+	var req createInvoiceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if req.ContractID == uuid.Nil || req.CreatedByMemberID == uuid.Nil || req.PaymentMethod == "" {
+		httperr.BadRequest(w, r, "contract_id, created_by_member_id, and payment_method are required", nil)
+		return
+	}
+	dueDate := time.Now().UTC().AddDate(0, 0, 14)
+	if s := strings.TrimSpace(req.DueDate); s != "" {
+		if parsed, err := time.Parse("2006-01-02", s); err == nil {
+			dueDate = parsed
+		}
+	}
+
+	inv, err := h.service.CreateSponsorshipInvoice(r.Context(), CreateSponsorshipInvoiceInput{
+		CompanyID:               compID,
+		ContractID:              req.ContractID,
+		CreatedByMemberID:       req.CreatedByMemberID,
+		SponsoredFramesCount:    req.SponsoredFramesCount,
+		SponsoredFragmentsCount: req.SponsoredFragmentsCount,
+		CurrencyCode:            strings.TrimSpace(req.CurrencyCode),
+		TotalAmount:             req.TotalAmount,
+		SettlementCurrencyCode:  strings.TrimSpace(req.SettlementCurrencyCode),
+		SettlementAmount:        req.SettlementAmount,
+		FxRateSnapshot:          req.FxRateSnapshot,
+		PaymentMethod:           req.PaymentMethod,
+		PaymentProvider:         strings.TrimSpace(req.PaymentProvider),
+		ExternalGatewayRef:      strings.TrimSpace(req.ExternalGatewayRef),
+		InvoicePDFURL:           strings.TrimSpace(req.InvoicePDFURL),
+		DueDate:                 dueDate,
+	})
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, inv)
+}
+
+func (h *Handler) handleAdminListInvoices(w http.ResponseWriter, r *http.Request) {
+	compID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid company UUID", nil)
+		return
+	}
+	items, err := h.service.ListCompanyInvoices(r.Context(), compID)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) handleListClientInvoices(w http.ResponseWriter, r *http.Request) {
+	member, ok := h.resolvePortalMember(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListCompanyInvoices(r.Context(), member.CompanyID)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type markInvoicePaidRequest struct {
+	PaymentProofURL    string      `json:"payment_proof_url,omitempty"`
+	ExternalGatewayRef string      `json:"external_gateway_ref,omitempty"`
+	FrameIDs           []uuid.UUID `json:"frame_ids,omitempty"`
+}
+
+func (h *Handler) handleAdminMarkInvoicePaid(w http.ResponseWriter, r *http.Request) {
+	invID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid invoice UUID", nil)
+		return
+	}
+	var req markInvoicePaidRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	inv, err := h.service.MarkInvoicePaid(r.Context(), invID, req.PaymentProofURL, req.ExternalGatewayRef, req.FrameIDs)
+	if err != nil {
+		httperr.NotFound(w, r, "Invoice not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, inv)
 }
