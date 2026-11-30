@@ -2141,6 +2141,176 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/admin/fieldops/community-groups:
+    post:
+      tags:
+        - Admin Field Operations
+      summary: Register a local conservation community group (Admin only)
+      description: Registers a community diver or planter group in a conservation zone.
+      operationId: createCommunityGroup
+      security:
+        - AdminBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [zone_id, name, group_type, contact_phone]
+              properties:
+                zone_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                group_type:
+                  type: string
+                contact_phone:
+                  type: string
+      responses:
+        '201':
+          description: Community group created
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      tags:
+        - Admin Field Operations
+      summary: List local conservation community groups (Admin only)
+      description: Lists active community groups, optionally filtered by zone_id.
+      operationId: listCommunityGroups
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: zone_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Community groups list
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/fieldops/surveys:
+    post:
+      tags:
+        - Admin Field Operations
+      summary: Record biodiversity survey measurement (Admin only)
+      description: Records ecological survey measurements (coral cover, survival rate, mangrove density) linked to a project or spider frame.
+      operationId: recordFieldSurvey
+      security:
+        - AdminBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [survey_type, indicator_name, measured_value, unit]
+              properties:
+                project_id:
+                  type: string
+                  format: uuid
+                spider_frame_id:
+                  type: string
+                  format: uuid
+                surveyed_by_operator_id:
+                  type: string
+                  format: uuid
+                survey_type:
+                  type: string
+                indicator_name:
+                  type: string
+                measured_value:
+                  type: string
+                unit:
+                  type: string
+                raw_data_url:
+                  type: string
+                  format: uri
+                survey_date:
+                  type: string
+                  format: date
+      responses:
+        '201':
+          description: Survey record created
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      tags:
+        - Admin Field Operations
+      summary: List biodiversity survey measurements (Admin only)
+      description: Lists recorded ecological surveys, optionally filtered by project_id.
+      operationId: listFieldSurveys
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Survey records list
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /v1/admin/fieldops/payouts:
     post:
       tags:
@@ -3102,6 +3272,573 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/b2b/packages:
+    post:
+      tags:
+        - Admin B2B Management
+      summary: Create B2B sponsorship package (Admin only)
+      description: Creates a corporate sponsorship package tier (starter_bundle, enterprise_suite, brand_co_creation, custom).
+      operationId: adminCreateB2BPackage
+      security:
+        - AdminBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sku_code, name, package_type, price_amount, spider_frames_count, coral_fragments_count]
+              properties:
+                sku_code:
+                  type: string
+                name:
+                  type: string
+                package_type:
+                  $ref: '#/components/schemas/B2bPackageType'
+                currency_code:
+                  type: string
+                  default: USD
+                price_amount:
+                  type: string
+                spider_frames_count:
+                  type: integer
+                coral_fragments_count:
+                  type: integer
+                tree_seedlings_count:
+                  type: integer
+                includes_plaque:
+                  type: boolean
+                includes_dashboard:
+                  type: boolean
+      responses:
+        '201':
+          description: B2B package created
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      tags:
+        - Admin B2B Management
+      summary: List active B2B sponsorship packages (Admin only)
+      description: Lists all active B2B sponsorship packages.
+      operationId: adminListB2BPackages
+      security:
+        - AdminBearerAuth: []
+      responses:
+        '200':
+          description: B2B packages list
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/b2b/contracts/{id}/status:
+    patch:
+      tags:
+        - Admin B2B Management
+      summary: Update corporate contract status (Admin only)
+      description: Updates contract status (draft, pending_payment, active, expired, terminated).
+      operationId: adminUpdateB2BContractStatus
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [draft, pending_payment, active, expired, terminated]
+      responses:
+        '200':
+          description: Contract status updated
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/b2b/companies/{id}/invoices:
+    post:
+      tags:
+        - Admin B2B Management
+      summary: Create B2B sponsorship invoice (Admin only)
+      description: Generates a sponsorship invoice with FX rate snapshot for a corporate contract.
+      operationId: adminCreateB2BInvoice
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id, created_by_member_id, total_amount, payment_method]
+              properties:
+                contract_id:
+                  type: string
+                  format: uuid
+                created_by_member_id:
+                  type: string
+                  format: uuid
+                sponsored_frames_count:
+                  type: integer
+                sponsored_fragments_count:
+                  type: integer
+                currency_code:
+                  type: string
+                total_amount:
+                  type: string
+                settlement_currency_code:
+                  type: string
+                settlement_amount:
+                  type: string
+                fx_rate_snapshot:
+                  type: string
+                payment_method:
+                  type: string
+                payment_provider:
+                  type: string
+                due_date:
+                  type: string
+                  format: date
+      responses:
+        '201':
+          description: Invoice created
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      tags:
+        - Admin B2B Management
+      summary: List corporate sponsorship invoices (Admin only)
+      description: Lists all sponsorship invoices for a company.
+      operationId: adminListB2BInvoices
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Company invoices list
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/b2b/invoices/{id}/mark-paid:
+    post:
+      tags:
+        - Admin B2B Management
+      summary: Mark B2B sponsorship invoice as paid and link frames (Admin only)
+      description: Marks an invoice paid and atomically links provisioned spider frames to the corporate sponsor.
+      operationId: adminMarkB2BInvoicePaid
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                payment_proof_url:
+                  type: string
+                  format: uri
+                external_gateway_ref:
+                  type: string
+                frame_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: Invoice marked paid
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/b2b/companies/{id}/pr-assets:
+    post:
+      tags:
+        - Admin B2B Management
+      summary: Publish corporate PR media asset (Admin only)
+      description: Adds a brand asset (3D plaque render, press kit, badge) for a corporate partner.
+      operationId: adminCreateCorporatePRAsset
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_category, title, file_format, file_url]
+              properties:
+                spider_frame_id:
+                  type: string
+                  format: uuid
+                asset_category:
+                  type: string
+                title:
+                  type: string
+                file_format:
+                  type: string
+                file_url:
+                  type: string
+                  format: uri
+      responses:
+        '201':
+          description: PR asset created
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/admin/b2b/reports/{id}/auditor-status:
+    patch:
+      tags:
+        - Admin B2B Management
+      summary: Update ESG audit report status (Admin only)
+      description: Updates auditor_status (draft, submitted, under_review, certified, rejected) and optional visual annex ZIP URL.
+      operationId: adminUpdateESGReportStatus
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [auditor_status]
+              properties:
+                auditor_status:
+                  type: string
+                  enum: [draft, submitted, under_review, certified, rejected]
+                visual_annex_zip_url:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: ESG report status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EsgReportDetail'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/packages:
+    get:
+      tags:
+        - B2B Portal
+      summary: List available B2B sponsorship packages
+      description: Returns active B2B sponsorship packages for corporate partners.
+      operationId: listCorporatePackages
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active B2B packages
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/contracts:
+    get:
+      tags:
+        - B2B Portal
+      summary: List corporate sponsorship contracts
+      description: Lists all sponsorship contracts for the authenticated corporate tenant.
+      operationId: listCorporateContracts
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Corporate contracts
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/invoices:
+    get:
+      tags:
+        - B2B Portal
+      summary: List corporate sponsorship invoices
+      description: Lists sponsorship billing invoices for the authenticated corporate tenant.
+      operationId: listCorporateInvoices
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Corporate invoices
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/surveys:
+    get:
+      tags:
+        - B2B Portal
+      summary: List corporate biodiversity survey records
+      description: Lists ecological survey records linked to the corporate tenant's sponsored spider frames.
+      operationId: listCorporateSurveys
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Corporate survey records
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/frames/{id}/plaque:
+    patch:
+      tags:
+        - B2B Portal
+      summary: Customize subsea laser-engraved plaque for a sponsored frame
+      description: Updates plaque inscription text, material, dimensions, or 3D preview URL for a company-owned spider frame.
+      operationId: updateCorporateFramePlaque
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plaque_inscription_text:
+                  type: string
+                plaque_material:
+                  type: string
+                plaque_dimensions:
+                  type: string
+                plaque_3d_preview_url:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Frame plaque updated
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/b2b/reports/{id}/auditor-status:
+    patch:
+      tags:
+        - B2B Portal
+      summary: Sign off or update ESG audit report status
+      description: Transitions auditor_status on a company-owned ESG report (requires corporate_admin or esg_manager with sign_off/admin permission).
+      operationId: updateCorporateESGReportStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [auditor_status]
+              properties:
+                auditor_status:
+                  type: string
+                  enum: [draft, submitted, under_review, certified, rejected]
+                visual_annex_zip_url:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: ESG report status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EsgReportDetail'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
