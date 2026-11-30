@@ -48,6 +48,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, userAuthMiddleware, adminAuthMidd
 		userRouter.Get("/me", h.handleGetMe)
 		userRouter.Get("/me/stats", h.handleGetUserStats)
 		userRouter.Patch("/me", h.handlePatchMe)
+		userRouter.Delete("/me", h.handleDeleteMe)
 		userRouter.Post("/fcm-token", h.handleFCMToken)
 	})
 
@@ -745,4 +746,21 @@ func (h *Handler) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+
+func (h *Handler) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
+	userID, ok := GetUserIDFromContext(r.Context())
+	if !ok {
+		httperr.Unauthorized(w, r, "Authentication required")
+		return
+	}
+	if err := h.service.DeleteAccount(r.Context(), userID); err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "deletion_scheduled",
+		"message": "Your account has been soft-deleted and all active sessions have been revoked.",
+	})
 }

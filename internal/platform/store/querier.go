@@ -178,9 +178,11 @@ type Querier interface {
 	ResolveProjectIncident(ctx context.Context, id uuid.UUID) (ProjectIncidents, error)
 	ReviewMissionSubmission(ctx context.Context, arg ReviewMissionSubmissionParams) (UserMissionSubmissions, error)
 	RevokeAdminToken(ctx context.Context, tokenHash string) error
+	RevokeAllUserTokensAnyType(ctx context.Context, userID uuid.UUID) error
 	RevokeAllUserTokensForUser(ctx context.Context, arg RevokeAllUserTokensForUserParams) error
 	RevokeUserToken(ctx context.Context, id uuid.UUID) error
 	SetPrimaryPet(ctx context.Context, arg SetPrimaryPetParams) (VirtualPets, error)
+	SoftDeleteUser(ctx context.Context, id uuid.UUID) error
 	SpendUserPoints(ctx context.Context, arg SpendUserPointsParams) (SpendUserPointsRow, error)
 	UnlockUserPoints(ctx context.Context, arg UnlockUserPointsParams) (UnlockUserPointsRow, error)
 	UpdateAdminMFASecret(ctx context.Context, arg UpdateAdminMFASecretParams) error

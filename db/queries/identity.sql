@@ -253,3 +253,15 @@ SELECT id, full_name, email, referral_code
 FROM users
 WHERE referral_code = $1 AND deleted_at IS NULL
 LIMIT 1;
+
+
+-- name: SoftDeleteUser :exec
+UPDATE users
+SET deleted_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: RevokeAllUserTokensAnyType :exec
+UPDATE user_tokens
+SET revoked_at = NOW(),
+    fcm_device_token = NULL
+WHERE user_id = $1 AND revoked_at IS NULL;

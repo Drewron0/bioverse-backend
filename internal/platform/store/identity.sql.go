@@ -1033,3 +1033,27 @@ func (q *Queries) VerifyUserEmail(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, verifyUserEmail, id)
 	return err
 }
+
+
+const softDeleteUser = `-- name: SoftDeleteUser :exec
+UPDATE users
+SET deleted_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) SoftDeleteUser(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, softDeleteUser, id)
+	return err
+}
+
+const revokeAllUserTokensAnyType = `-- name: RevokeAllUserTokensAnyType :exec
+UPDATE user_tokens
+SET revoked_at = NOW(),
+    fcm_device_token = NULL
+WHERE user_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeAllUserTokensAnyType(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokeAllUserTokensAnyType, userID)
+	return err
+}
