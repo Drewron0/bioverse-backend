@@ -169,3 +169,103 @@ func (q *Queries) UpsertAppSetting(ctx context.Context, arg UpsertAppSettingPara
 	)
 	return i, err
 }
+
+
+const createAuditLog = `-- name: CreateAuditLog :one
+INSERT INTO audit_logs (
+    id, admin_id, user_id, operator_id, action, entity_type, entity_id, old_values, new_values, ip_address
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+) RETURNING id, admin_id, user_id, operator_id, action, entity_type, entity_id, old_values, new_values, ip_address, created_at
+`
+
+type CreateAuditLogParams struct {
+	ID         uuid.UUID   `json:"id"`
+	AdminID    pgtype.UUID `json:"admin_id"`
+	UserID     pgtype.UUID `json:"user_id"`
+	OperatorID pgtype.UUID `json:"operator_id"`
+	Action     string      `json:"action"`
+	EntityType string      `json:"entity_type"`
+	EntityID   pgtype.UUID `json:"entity_id"`
+	OldValues  []byte      `json:"old_values"`
+	NewValues  []byte      `json:"new_values"`
+	IpAddress  pgtype.Text `json:"ip_address"`
+}
+
+func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) (AuditLogs, error) {
+	row := q.db.QueryRow(ctx, createAuditLog,
+		arg.ID,
+		arg.AdminID,
+		arg.UserID,
+		arg.OperatorID,
+		arg.Action,
+		arg.EntityType,
+		arg.EntityID,
+		arg.OldValues,
+		arg.NewValues,
+		arg.IpAddress,
+	)
+	var i AuditLogs
+	err := row.Scan(
+		&i.ID,
+		&i.AdminID,
+		&i.UserID,
+		&i.OperatorID,
+		&i.Action,
+		&i.EntityType,
+		&i.EntityID,
+		&i.OldValues,
+		&i.NewValues,
+		&i.IpAddress,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listAuditLogs = `-- name: ListAuditLogs :many
+SELECT id, admin_id, user_id, operator_id, action, entity_type, entity_id, old_values, new_values, ip_address, created_at
+FROM audit_logs
+WHERE ($3::varchar IS NULL OR entity_type = $3)
+  AND ($4::varchar IS NULL OR action = $4)
+ORDER BY created_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListAuditLogsParams struct {
+	Limit      int32       `json:"limit"`
+	Offset     int32       `json:"offset"`
+	EntityType pgtype.Text `json:"entity_type"`
+	Action     pgtype.Text `json:"action"`
+}
+
+func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLogs, error) {
+	rows, err := q.db.Query(ctx, listAuditLogs, arg.Limit, arg.Offset, arg.EntityType, arg.Action)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditLogs
+	for rows.Next() {
+		var i AuditLogs
+		if err := rows.Scan(
+			&i.ID,
+			&i.AdminID,
+			&i.UserID,
+			&i.OperatorID,
+			&i.Action,
+			&i.EntityType,
+			&i.EntityID,
+			&i.OldValues,
+			&i.NewValues,
+			&i.IpAddress,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

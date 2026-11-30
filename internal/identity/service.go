@@ -1300,3 +1300,75 @@ func (s *Service) MarkNotificationRead(ctx context.Context, userID, notification
 func (s *Service) MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error {
 	return s.store.MarkAllNotificationsAsRead(ctx, userID)
 }
+
+
+// RecordAuditLogInput defines an immutable compliance audit trail entry.
+type RecordAuditLogInput struct {
+	AdminID    *uuid.UUID
+	UserID     *uuid.UUID
+	OperatorID *uuid.UUID
+	Action     string
+	EntityType string
+	EntityID   *uuid.UUID
+	OldValues  []byte
+	NewValues  []byte
+	IPAddress  string
+}
+
+// RecordAuditLog persists a compliance audit trail record in audit_logs.
+func (s *Service) RecordAuditLog(ctx context.Context, in RecordAuditLogInput) (*store.AuditLogs, error) {
+	id, _ := uuid.NewV7()
+	var adminID, userID, opID, entityID pgtype.UUID
+	if in.AdminID != nil {
+		adminID = pgtype.UUID{Bytes: *in.AdminID, Valid: true}
+	}
+	if in.UserID != nil {
+		userID = pgtype.UUID{Bytes: *in.UserID, Valid: true}
+	}
+	if in.OperatorID != nil {
+		opID = pgtype.UUID{Bytes: *in.OperatorID, Valid: true}
+	}
+	if in.EntityID != nil {
+		entityID = pgtype.UUID{Bytes: *in.EntityID, Valid: true}
+	}
+
+	rec, err := s.store.CreateAuditLog(ctx, store.CreateAuditLogParams{
+		ID:         id,
+		AdminID:    adminID,
+		UserID:     userID,
+		OperatorID: opID,
+		Action:     in.Action,
+		EntityType: in.EntityType,
+		EntityID:   entityID,
+		OldValues:  in.OldValues,
+		NewValues:  in.NewValues,
+		IpAddress:  pgtype.Text{String: in.IPAddress, Valid: in.IPAddress != ""},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to record audit log: %w", err)
+	}
+	return &rec, nil
+}
+
+// ListAuditLogs retrieves back-office compliance audit logs with optional entity_type and action filters.
+func (s *Service) ListAuditLogs(ctx context.Context, entityType, action string, limit, offset int32) ([]store.AuditLogs, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	items, err := s.store.ListAuditLogs(ctx, store.ListAuditLogsParams{
+		Limit:      limit,
+		Offset:     offset,
+		EntityType: pgtype.Text{String: entityType, Valid: entityType != ""},
+		Action:     pgtype.Text{String: action, Valid: action != ""},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.AuditLogs{}
+	}
+	return items, nil
+}

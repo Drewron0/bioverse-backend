@@ -19,6 +19,7 @@ type Querier interface {
 	ConfirmAdminMFA(ctx context.Context, id uuid.UUID) error
 	CountActiveCoralFragmentsByUserID(ctx context.Context, adoptedByUserID pgtype.UUID) (int64, error)
 	CreateAdminToken(ctx context.Context, arg CreateAdminTokenParams) (CreateAdminTokenRow, error)
+	CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) (AuditLogs, error)
 	CreateB2BContract(ctx context.Context, arg CreateB2BContractParams) (B2bContracts, error)
 	CreateB2BPackage(ctx context.Context, arg CreateB2BPackageParams) (B2bPackages, error)
 	CreateB2BSponsorshipInvoice(ctx context.Context, arg CreateB2BSponsorshipInvoiceParams) (B2bSponsorshipInvoices, error)
@@ -120,6 +121,7 @@ type Querier interface {
 	ListActiveSubscriptionPlans(ctx context.Context, currencyCode string) ([]ListActiveSubscriptionPlansRow, error)
 	ListAllESGMetricsByCompany(ctx context.Context, companyID uuid.UUID) ([]EsgBiodiversityMetrics, error)
 	ListAllMissions(ctx context.Context) ([]EcoMissions, error)
+	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLogs, error)
 	ListCommunityGroups(ctx context.Context) ([]CommunityGroups, error)
 	ListCommunityGroupsByZone(ctx context.Context, zoneID uuid.UUID) ([]CommunityGroups, error)
 	ListCompanies(ctx context.Context) ([]Companies, error)

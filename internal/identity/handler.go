@@ -69,6 +69,12 @@ func (h *Handler) RegisterRoutes(r chi.Router, userAuthMiddleware, adminAuthMidd
 			protected.Post("/mfa/verify", h.handleAdminMFAVerify)
 		})
 	})
+
+	r.Group(func(adminCompliance chi.Router) {
+		adminCompliance.Use(adminAuthMiddleware)
+		adminCompliance.Use(RequireAdminRole("super_admin", "operations", "finance"))
+		adminCompliance.Get("/v1/admin/audit-logs", h.handleListAuditLogs)
+	})
 }
 
 type registerRequest struct {
@@ -713,4 +719,30 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+
+func (h *Handler) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	entityType := strings.TrimSpace(r.URL.Query().Get("entity_type"))
+	action := strings.TrimSpace(r.URL.Query().Get("action"))
+
+	limit := int32(50)
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 200 {
+			limit = int32(v)
+		}
+	}
+	offset := int32(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = int32(v)
+		}
+	}
+
+	items, err := h.service.ListAuditLogs(r.Context(), entityType, action, limit, offset)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
