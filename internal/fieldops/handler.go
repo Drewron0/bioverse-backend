@@ -42,6 +42,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware func(http.Handler
 			ops.Post("/v1/admin/fieldops/media", h.handleRecordMedia)
 			ops.Post("/v1/admin/fieldops/telemetry", h.handleRecordTelemetry)
 			ops.Get("/v1/admin/fieldops/telemetry", h.handleListTelemetry)
+			ops.Post("/v1/admin/fieldops/community-groups", h.handleCreateCommunityGroup)
+			ops.Get("/v1/admin/fieldops/community-groups", h.handleListCommunityGroups)
 		})
 
 		// Financial payout routes: super_admin, finance
@@ -589,4 +591,58 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+
+type createCommunityGroupRequest struct {
+	ZoneID       uuid.UUID                `json:"zone_id"`
+	Name         string                   `json:"name"`
+	GroupType    store.CommunityGroupType `json:"group_type"`
+	ContactPhone string                   `json:"contact_phone"`
+}
+
+func (h *Handler) handleCreateCommunityGroup(w http.ResponseWriter, r *http.Request) {
+	var req createCommunityGroupRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if req.ZoneID == uuid.Nil || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.ContactPhone) == "" || req.GroupType == "" {
+		httperr.BadRequest(w, r, "zone_id, name, group_type, and contact_phone are required", nil)
+		return
+	}
+
+	grp, err := h.service.CreateCommunityGroup(r.Context(), CreateCommunityGroupInput{
+		ZoneID:       req.ZoneID,
+		Name:         strings.TrimSpace(req.Name),
+		GroupType:    req.GroupType,
+		ContactPhone: strings.TrimSpace(req.ContactPhone),
+	})
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, grp)
+}
+
+func (h *Handler) handleListCommunityGroups(w http.ResponseWriter, r *http.Request) {
+	var zoneID *uuid.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("zone_id")); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			httperr.BadRequest(w, r, "Invalid zone_id UUID", nil)
+			return
+		}
+		zoneID = &parsed
+	}
+
+	items, err := h.service.ListCommunityGroups(r.Context(), zoneID)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	if items == nil {
+		items = []store.CommunityGroups{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

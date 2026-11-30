@@ -1069,3 +1069,113 @@ func (q *Queries) ListRecentSubseaTelemetryLogs(ctx context.Context, arg ListRec
 	}
 	return items, nil
 }
+
+
+const createCommunityGroup = `-- name: CreateCommunityGroup :one
+INSERT INTO community_groups (
+    id, zone_id, name, group_type, contact_phone, is_active
+) VALUES (
+    $1, $2, $3, $4, $5, $6
+) RETURNING id, zone_id, name, group_type, contact_phone, is_active, created_at
+`
+
+type CreateCommunityGroupParams struct {
+	ID           uuid.UUID          `json:"id"`
+	ZoneID       uuid.UUID          `json:"zone_id"`
+	Name         string             `json:"name"`
+	GroupType    CommunityGroupType `json:"group_type"`
+	ContactPhone string             `json:"contact_phone"`
+	IsActive     bool               `json:"is_active"`
+}
+
+func (q *Queries) CreateCommunityGroup(ctx context.Context, arg CreateCommunityGroupParams) (CommunityGroups, error) {
+	row := q.db.QueryRow(ctx, createCommunityGroup,
+		arg.ID,
+		arg.ZoneID,
+		arg.Name,
+		arg.GroupType,
+		arg.ContactPhone,
+		arg.IsActive,
+	)
+	var i CommunityGroups
+	err := row.Scan(
+		&i.ID,
+		&i.ZoneID,
+		&i.Name,
+		&i.GroupType,
+		&i.ContactPhone,
+		&i.IsActive,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listCommunityGroups = `-- name: ListCommunityGroups :many
+SELECT id, zone_id, name, group_type, contact_phone, is_active, created_at
+FROM community_groups
+WHERE is_active = true
+ORDER BY name ASC
+`
+
+func (q *Queries) ListCommunityGroups(ctx context.Context) ([]CommunityGroups, error) {
+	rows, err := q.db.Query(ctx, listCommunityGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CommunityGroups
+	for rows.Next() {
+		var i CommunityGroups
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.Name,
+			&i.GroupType,
+			&i.ContactPhone,
+			&i.IsActive,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCommunityGroupsByZone = `-- name: ListCommunityGroupsByZone :many
+SELECT id, zone_id, name, group_type, contact_phone, is_active, created_at
+FROM community_groups
+WHERE zone_id = $1 AND is_active = true
+ORDER BY name ASC
+`
+
+func (q *Queries) ListCommunityGroupsByZone(ctx context.Context, zoneID uuid.UUID) ([]CommunityGroups, error) {
+	rows, err := q.db.Query(ctx, listCommunityGroupsByZone, zoneID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CommunityGroups
+	for rows.Next() {
+		var i CommunityGroups
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.Name,
+			&i.GroupType,
+			&i.ContactPhone,
+			&i.IsActive,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

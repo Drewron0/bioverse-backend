@@ -574,3 +574,40 @@ func (s *Service) ListSubseaTelemetry(ctx context.Context, zoneID *uuid.UUID, li
 		Offset: offset,
 	})
 }
+
+
+// CreateCommunityGroupInput defines input for onboarding a local conservation community group.
+type CreateCommunityGroupInput struct {
+	ZoneID       uuid.UUID
+	Name         string
+	GroupType    store.CommunityGroupType
+	ContactPhone string
+}
+
+// CreateCommunityGroup registers a local diver/planter community partner group.
+func (s *Service) CreateCommunityGroup(ctx context.Context, in CreateCommunityGroupInput) (*store.CommunityGroups, error) {
+	if in.ZoneID == uuid.Nil || in.Name == "" || in.ContactPhone == "" {
+		return nil, errors.New("zone_id, name, and contact_phone are required")
+	}
+	id, _ := uuid.NewV7()
+	rec, err := s.store.CreateCommunityGroup(ctx, store.CreateCommunityGroupParams{
+		ID:           id,
+		ZoneID:       in.ZoneID,
+		Name:         in.Name,
+		GroupType:    in.GroupType,
+		ContactPhone: in.ContactPhone,
+		IsActive:     true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create community group: %w", err)
+	}
+	return &rec, nil
+}
+
+// ListCommunityGroups lists active community partner groups, optionally filtered by conservation zone.
+func (s *Service) ListCommunityGroups(ctx context.Context, zoneID *uuid.UUID) ([]store.CommunityGroups, error) {
+	if zoneID != nil && *zoneID != uuid.Nil {
+		return s.store.ListCommunityGroupsByZone(ctx, *zoneID)
+	}
+	return s.store.ListCommunityGroups(ctx)
+}

@@ -163,3 +163,21 @@ SELECT * FROM subsea_telemetry_logs
 ORDER BY recorded_at DESC
 LIMIT $1 OFFSET $2;
 
+
+
+-- name: CreateCommunityGroup :one
+INSERT INTO community_groups (
+    id, zone_id, name, group_type, contact_phone, is_active
+) VALUES (
+    $1, $2, $3, $4, $5, $6
+) RETURNING *;
+
+-- name: ListCommunityGroups :many
+SELECT * FROM community_groups
+WHERE is_active = true
+ORDER BY name ASC;
+
+-- name: ListCommunityGroupsByZone :many
+SELECT * FROM community_groups
+WHERE zone_id = $1 AND is_active = true
+ORDER BY name ASC;
