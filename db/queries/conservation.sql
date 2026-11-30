@@ -238,3 +238,28 @@ WHERE id = $1;
 UPDATE spider_frames
 SET physical_health_status = $2
 WHERE id = $1;
+
+
+-- name: UpdateCoralFragmentLifecycle :one
+UPDATE coral_fragments
+SET lifecycle_status = $2,
+    health_status = COALESCE(sqlc.narg('health_status'), health_status),
+    planted_by_operator_id = COALESCE(sqlc.narg('planted_by_operator_id'), planted_by_operator_id),
+    latest_photo_url = COALESCE(sqlc.narg('latest_photo_url'), latest_photo_url),
+    planted_at = CASE WHEN $2 = 'planted' AND planted_at IS NULL THEN NOW() ELSE planted_at END,
+    last_monitored_at = CASE WHEN $2 IN ('monitoring', 'planted') THEN NOW() ELSE last_monitored_at END
+WHERE id = $1
+RETURNING *;
+
+-- name: SyncProjectFragmentCounts :exec
+UPDATE conservation_projects cp
+SET planted_units_count = (
+        SELECT COUNT(*)::int FROM coral_fragments cf
+        WHERE cf.project_id = cp.id AND cf.lifecycle_status IN ('planted', 'monitoring', 'relocated', 'deceased')
+    ),
+    surviving_units_count = (
+        SELECT COUNT(*)::int FROM coral_fragments cf
+        WHERE cf.project_id = cp.id AND cf.lifecycle_status IN ('planted', 'monitoring', 'relocated')
+          AND (cf.health_status IS NULL OR cf.health_status != 'dead')
+    )
+WHERE cp.id = $1;

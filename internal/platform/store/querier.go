@@ -188,12 +188,14 @@ type Querier interface {
 	SetPrimaryPet(ctx context.Context, arg SetPrimaryPetParams) (VirtualPets, error)
 	SoftDeleteUser(ctx context.Context, id uuid.UUID) error
 	SpendUserPoints(ctx context.Context, arg SpendUserPointsParams) (SpendUserPointsRow, error)
+	SyncProjectFragmentCounts(ctx context.Context, id uuid.UUID) error
 	UnlockUserPoints(ctx context.Context, arg UnlockUserPointsParams) (UnlockUserPointsRow, error)
 	UpdateAdminMFASecret(ctx context.Context, arg UpdateAdminMFASecretParams) error
 	UpdateB2BContractStatus(ctx context.Context, arg UpdateB2BContractStatusParams) (B2bContracts, error)
 	UpdateCompanySettings(ctx context.Context, arg UpdateCompanySettingsParams) (Companies, error)
 	UpdateConservationProject(ctx context.Context, arg UpdateConservationProjectParams) (ConservationProjects, error)
 	UpdateConservationZone(ctx context.Context, arg UpdateConservationZoneParams) (ConservationZones, error)
+	UpdateCoralFragmentLifecycle(ctx context.Context, arg UpdateCoralFragmentLifecycleParams) (CoralFragments, error)
 	UpdateDigitalProduct(ctx context.Context, arg UpdateDigitalProductParams) (DigitalProducts, error)
 	UpdateDonationPaymentStatus(ctx context.Context, arg UpdateDonationPaymentStatusParams) (Donations, error)
 	UpdateESGAuditReportStatus(ctx context.Context, arg UpdateESGAuditReportStatusParams) (EsgAuditReports, error)

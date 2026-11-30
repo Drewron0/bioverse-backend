@@ -60,6 +60,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMiddleware, adminMiddleware f
 			ops.Post("/v1/admin/conservation/incidents", h.handleAdminReportIncident)
 			ops.Get("/v1/admin/conservation/incidents", h.handleAdminListIncidents)
 			ops.Patch("/v1/admin/conservation/incidents/{id}/resolve", h.handleAdminResolveIncident)
+			ops.Patch("/v1/admin/conservation/fragments/{id}/status", h.handleAdminUpdateFragmentLifecycle)
 		})
 
 		adminRouter.Group(func(content chi.Router) {
@@ -1247,6 +1248,60 @@ func (h *Handler) handleAdminResolveIncident(w http.ResponseWriter, r *http.Requ
 	rec, err := h.service.ResolveProjectIncident(r.Context(), incidentID)
 	if err != nil {
 		httperr.NotFound(w, r, "Project incident not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+
+type updateFragmentLifecycleRequest struct {
+	LifecycleStatus     store.FragmentLifecycleStatus    `json:"lifecycle_status"`
+	HealthStatus        *store.EnvironmentalHealthStatus `json:"health_status,omitempty"`
+	PlantedByOperatorID *uuid.UUID                       `json:"planted_by_operator_id,omitempty"`
+	LatestPhotoURL      string                           `json:"latest_photo_url,omitempty"`
+}
+
+func isValidFragmentLifecycleStatus(s store.FragmentLifecycleStatus) bool {
+	switch s {
+	case store.FragmentLifecycleStatusPendingPlanting,
+		store.FragmentLifecycleStatusPlanted,
+		store.FragmentLifecycleStatusMonitoring,
+		store.FragmentLifecycleStatusDeceased,
+		store.FragmentLifecycleStatusRelocated:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *Handler) handleAdminUpdateFragmentLifecycle(w http.ResponseWriter, r *http.Request) {
+	fragID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid fragment UUID", nil)
+		return
+	}
+	var req updateFragmentLifecycleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if !isValidFragmentLifecycleStatus(req.LifecycleStatus) {
+		httperr.BadRequest(w, r, "Invalid lifecycle_status", nil)
+		return
+	}
+	if req.HealthStatus != nil && !isValidHealthStatus(*req.HealthStatus) {
+		httperr.BadRequest(w, r, "Invalid health_status", nil)
+		return
+	}
+
+	rec, err := h.service.UpdateFragmentLifecycle(r.Context(), fragID, UpdateFragmentLifecycleInput{
+		LifecycleStatus:     req.LifecycleStatus,
+		HealthStatus:        req.HealthStatus,
+		PlantedByOperatorID: req.PlantedByOperatorID,
+		LatestPhotoURL:      req.LatestPhotoURL,
+	})
+	if err != nil {
+		httperr.NotFound(w, r, "Coral fragment not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, rec)

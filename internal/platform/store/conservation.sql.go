@@ -1386,3 +1386,72 @@ func (q *Queries) UpdateSpiderFramePhysicalHealthStatus(ctx context.Context, arg
 	_, err := q.db.Exec(ctx, updateSpiderFramePhysicalHealthStatus, arg.ID, arg.PhysicalHealthStatus)
 	return err
 }
+
+
+const updateCoralFragmentLifecycle = `-- name: UpdateCoralFragmentLifecycle :one
+UPDATE coral_fragments
+SET lifecycle_status = $2,
+    health_status = COALESCE($3, health_status),
+    planted_by_operator_id = COALESCE($4, planted_by_operator_id),
+    latest_photo_url = COALESCE($5, latest_photo_url),
+    planted_at = CASE WHEN $2 = 'planted' AND planted_at IS NULL THEN NOW() ELSE planted_at END,
+    last_monitored_at = CASE WHEN $2 IN ('monitoring', 'planted') THEN NOW() ELSE last_monitored_at END
+WHERE id = $1
+RETURNING id, fragment_code, nickname, project_id, donation_id, spider_frame_id, adopted_by_user_id, planted_by_operator_id, species_name, lifecycle_status, health_status, latest_photo_url, planted_at, last_monitored_at, created_at
+`
+
+type UpdateCoralFragmentLifecycleParams struct {
+	ID                  uuid.UUID                     `json:"id"`
+	LifecycleStatus     FragmentLifecycleStatus       `json:"lifecycle_status"`
+	HealthStatus        NullEnvironmentalHealthStatus `json:"health_status"`
+	PlantedByOperatorID pgtype.UUID                   `json:"planted_by_operator_id"`
+	LatestPhotoUrl      pgtype.Text                   `json:"latest_photo_url"`
+}
+
+func (q *Queries) UpdateCoralFragmentLifecycle(ctx context.Context, arg UpdateCoralFragmentLifecycleParams) (CoralFragments, error) {
+	row := q.db.QueryRow(ctx, updateCoralFragmentLifecycle,
+		arg.ID,
+		arg.LifecycleStatus,
+		arg.HealthStatus,
+		arg.PlantedByOperatorID,
+		arg.LatestPhotoUrl,
+	)
+	var i CoralFragments
+	err := row.Scan(
+		&i.ID,
+		&i.FragmentCode,
+		&i.Nickname,
+		&i.ProjectID,
+		&i.DonationID,
+		&i.SpiderFrameID,
+		&i.AdoptedByUserID,
+		&i.PlantedByOperatorID,
+		&i.SpeciesName,
+		&i.LifecycleStatus,
+		&i.HealthStatus,
+		&i.LatestPhotoUrl,
+		&i.PlantedAt,
+		&i.LastMonitoredAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const syncProjectFragmentCounts = `-- name: SyncProjectFragmentCounts :exec
+UPDATE conservation_projects cp
+SET planted_units_count = (
+        SELECT COUNT(*)::int FROM coral_fragments cf
+        WHERE cf.project_id = cp.id AND cf.lifecycle_status IN ('planted', 'monitoring', 'relocated', 'deceased')
+    ),
+    surviving_units_count = (
+        SELECT COUNT(*)::int FROM coral_fragments cf
+        WHERE cf.project_id = cp.id AND cf.lifecycle_status IN ('planted', 'monitoring', 'relocated')
+          AND (cf.health_status IS NULL OR cf.health_status != 'dead')
+    )
+WHERE cp.id = $1
+`
+
+func (q *Queries) SyncProjectFragmentCounts(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, syncProjectFragmentCounts, id)
+	return err
+}

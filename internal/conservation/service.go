@@ -539,3 +539,52 @@ func (s *Service) ResolveProjectIncident(ctx context.Context, incidentID uuid.UU
 	}
 	return &resolved, nil
 }
+
+
+// UpdateFragmentLifecycleInput holds admin updates for a coral fragment's lifecycle and health status.
+type UpdateFragmentLifecycleInput struct {
+	LifecycleStatus     store.FragmentLifecycleStatus
+	HealthStatus        *store.EnvironmentalHealthStatus
+	PlantedByOperatorID *uuid.UUID
+	LatestPhotoURL      string
+}
+
+// UpdateFragmentLifecycle transitions a coral fragment's lifecycle/health status and syncs project planted/surviving counts.
+func (s *Service) UpdateFragmentLifecycle(ctx context.Context, fragmentID uuid.UUID, in UpdateFragmentLifecycleInput) (*store.CoralFragments, error) {
+	var health store.NullEnvironmentalHealthStatus
+	if in.HealthStatus != nil {
+		health = store.NullEnvironmentalHealthStatus{EnvironmentalHealthStatus: *in.HealthStatus, Valid: true}
+	}
+	var opID pgtype.UUID
+	if in.PlantedByOperatorID != nil {
+		opID = pgtype.UUID{Bytes: *in.PlantedByOperatorID, Valid: true}
+	}
+
+	var updated store.CoralFragments
+	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		txStore := store.New(tx)
+		rec, err := txStore.UpdateCoralFragmentLifecycle(ctx, store.UpdateCoralFragmentLifecycleParams{
+			ID:                  fragmentID,
+			LifecycleStatus:     in.LifecycleStatus,
+			HealthStatus:        health,
+			PlantedByOperatorID: opID,
+			LatestPhotoUrl:      pgtype.Text{String: in.LatestPhotoURL, Valid: in.LatestPhotoURL != ""},
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errors.New("coral fragment not found")
+			}
+			return fmt.Errorf("failed to update coral fragment lifecycle: %w", err)
+		}
+		updated = rec
+
+		if err := txStore.SyncProjectFragmentCounts(ctx, rec.ProjectID); err != nil {
+			return fmt.Errorf("failed to sync project fragment counts: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
