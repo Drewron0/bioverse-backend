@@ -2481,6 +2481,227 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /v1/b2b/reports/generate:
+    post:
+      tags:
+        - B2B Portal
+      summary: Generate corporate ESG compliance audit report
+      operationId: generateCorporateReport
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: ESG audit report generated
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /v1/b2b/reports/{id}/download:
+    get:
+      tags:
+        - B2B Portal
+      summary: Download ESG audit report as PDF, CSV, or ZIP bundle
+      operationId: downloadCorporateReport
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [pdf, csv, zip]
+            default: pdf
+      responses:
+        '200':
+          description: Report file stream
+
+  /v1/b2b/visual-proof:
+    get:
+      tags:
+        - B2B Portal
+      summary: Get subsea deployment map, oceanographic telemetry, and verified photographic evidence
+      operationId: getCorporateVisualProof
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: month
+          in: query
+          schema:
+            type: integer
+            enum: [1, 3, 6]
+      responses:
+        '200':
+          description: Visual proof and subsea telemetry snapshot
+
+  /v1/b2b/media-archive.zip:
+    get:
+      tags:
+        - B2B Portal
+      summary: Download raw 4K media archive metadata and telemetry ZIP
+      operationId: downloadCorporateMediaArchive
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: ZIP archive
+
+  /v1/b2b/metrics:
+    get:
+      tags:
+        - B2B Portal
+      summary: List POJK 51 / GRI biodiversity metrics
+      operationId: listCorporateMetrics
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Biodiversity metrics list
+
+  /v1/b2b/metrics/export:
+    get:
+      tags:
+        - B2B Portal
+      summary: Export biodiversity metrics as CSV
+      operationId: exportCorporateMetricsCSV
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: CSV file
+
+  /v1/b2b/brand-assets:
+    get:
+      tags:
+        - B2B Portal
+      summary: Get seabed plaque, PR assets, and diver service requests
+      operationId: getCorporateBrandAssets
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Brand assets and field service requests
+
+  /v1/b2b/pr-kit:
+    get:
+      tags:
+        - B2B Portal
+      summary: Download corporate PR media kit ZIP
+      operationId: downloadCorporatePRKit
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: ZIP archive
+
+  /v1/b2b/service-requests:
+    post:
+      tags:
+        - B2B Portal
+      summary: Submit diver cleaning, inspection, or ad-hoc photo pass request
+      operationId: createCorporateServiceRequest
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Service request created
+
+  /v1/b2b/settings:
+    get:
+      tags:
+        - B2B Portal
+      summary: Get organization ESG compliance and portal settings
+      operationId: getCorporateSettings
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Organization settings
+    patch:
+      tags:
+        - B2B Portal
+      summary: Update organization ESG compliance and portal settings
+      operationId: updateCorporateSettings
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Updated settings
+
+  /v1/b2b/members:
+    get:
+      tags:
+        - B2B Portal
+      summary: List corporate team members and external auditors
+      operationId: listCorporateMembers
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Corporate members
+    post:
+      tags:
+        - B2B Portal
+      summary: Invite corporate member or external auditor
+      operationId: addCorporateMember
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Member added
+
+  /v1/admin/b2b/service-requests/{id}/complete:
+    post:
+      tags:
+        - Admin B2B
+      summary: Complete a corporate diver service request and log operator work
+      operationId: adminCompleteServiceRequest
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Completed service request
+
+  /v1/admin/fieldops/telemetry:
+    post:
+      tags:
+        - Admin FieldOps
+      summary: Record subsea oceanographic sensor telemetry log
+      operationId: adminRecordTelemetry
+      security:
+        - AdminBearerAuth: []
+      responses:
+        '201':
+          description: Telemetry log recorded
+    get:
+      tags:
+        - Admin FieldOps
+      summary: List subsea telemetry logs by zone
+      operationId: adminListTelemetry
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: zone_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Telemetry logs
+
   /v1/admin/conservation/zones:
     post:
       tags:
