@@ -36,6 +36,9 @@ type PresignResult struct {
 	Method           string            `json:"method"`
 	Headers          map[string]string `json:"headers"`
 	MaxSizeBytes     int64             `json:"max_size_bytes"`
+	// PublicURL is set for admin uploads (content assets, field evidence):
+	// the URL to store in image_url / media_url once the PUT succeeds.
+	PublicURL string `json:"public_url,omitempty"`
 }
 
 // Config defines connection details for S3 / MinIO storage.
@@ -46,6 +49,8 @@ type Config struct {
 	BucketName string
 	Region     string
 	UseSSL     bool
+	// PublicBaseURL overrides where public objects are served from.
+	PublicBaseURL string
 }
 
 // Service provides AWS SigV4 presigned URL generation for client uploads.
@@ -133,7 +138,7 @@ func (s *Service) RequestPresignedUpload(ctx context.Context, fileName, contentT
 		return nil, fmt.Errorf("failed to sign presigned upload target: %w", err)
 	}
 
-	return &PresignResult{
+	result := &PresignResult{
 		UploadURL:        presignedURL,
 		ObjectKey:        objectKey,
 		ExpiresInSeconds: expiresIn,
@@ -142,7 +147,21 @@ func (s *Service) RequestPresignedUpload(ctx context.Context, fileName, contentT
 			"Content-Type": contentType,
 		},
 		MaxSizeBytes: MaxUploadSizeBytes,
-	}, nil
+	}
+	// Only admin uploads are public; avatars and mission proofs stay private.
+	if isAdmin {
+		result.PublicURL = s.PublicURL(objectKey)
+	}
+	return result, nil
+}
+
+// PublicURL returns the public read URL of an object key.
+func (s *Service) PublicURL(objectKey string) string {
+	base := strings.TrimRight(s.cfg.PublicBaseURL, "/")
+	if base == "" {
+		base = strings.TrimRight(s.cfg.Endpoint, "/") + "/" + s.cfg.BucketName
+	}
+	return base + "/" + objectKey
 }
 
 // signS3PutURL calculates standard AWS SigV4 presigned PUT target URL.

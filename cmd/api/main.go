@@ -168,12 +168,13 @@ func setupRouter(cfg *config.Config, log *slog.Logger, db *pgxpool.Pool) http.Ha
 		identityHandler.RegisterRoutes(r, userAuthMiddleware, adminAuthMiddleware)
 
 		uploadService := upload.NewService(upload.Config{
-			Endpoint:   cfg.Storage.Endpoint,
-			AccessKey:  cfg.Storage.AccessKey,
-			SecretKey:  cfg.Storage.SecretKey,
-			BucketName: cfg.Storage.BucketName,
-			Region:     cfg.Storage.Region,
-			UseSSL:     cfg.Storage.UseSSL,
+			Endpoint:      cfg.Storage.Endpoint,
+			AccessKey:     cfg.Storage.AccessKey,
+			SecretKey:     cfg.Storage.SecretKey,
+			BucketName:    cfg.Storage.BucketName,
+			Region:        cfg.Storage.Region,
+			UseSSL:        cfg.Storage.UseSSL,
+			PublicBaseURL: cfg.Storage.PublicBaseURL,
 		})
 		uploadHandler := upload.NewHandler(uploadService)
 		uploadHandler.RegisterRoutes(r, userAuthMiddleware, adminAuthMiddleware)

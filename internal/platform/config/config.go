@@ -12,9 +12,9 @@ import (
 
 // Config holds all validated configuration parameters for BioVerse services.
 type Config struct {
-	App      AppConfig
-	Database DatabaseConfig
-	Auth     AuthConfig
+	App          AppConfig
+	Database     DatabaseConfig
+	Auth         AuthConfig
 	Storage      StorageConfig
 	Payment      PaymentConfig
 	Email        EmailConfig
@@ -63,6 +63,10 @@ type StorageConfig struct {
 	BucketName string
 	Region     string
 	UseSSL     bool
+	// PublicBaseURL is where public objects (project photos, field evidence)
+	// are readable, e.g. https://<ref>.supabase.co/storage/v1/object/public/<bucket>.
+	// Empty means "<Endpoint>/<BucketName>" (path-style, MinIO/SeaweedFS).
+	PublicBaseURL string
 }
 
 // PaymentConfig defines payment gateway parameters.
@@ -168,12 +172,13 @@ func Load() (*Config, error) {
 			HMACSecret:       getEnv("HMAC_SECRET", "hmac_secret_key_for_searchable_hashes"),
 		},
 		Storage: StorageConfig{
-			Endpoint:   getEnv("STORAGE_ENDPOINT", "http://127.0.0.1:9000"),
-			AccessKey:  getEnv("STORAGE_ACCESS_KEY", "bioverse_minio"),
-			SecretKey:  getEnv("STORAGE_SECRET_KEY", "bioverse_minio_secret"),
-			BucketName: getEnv("STORAGE_BUCKET_NAME", "bioverse-media"),
-			Region:     getEnv("STORAGE_REGION", "us-east-1"),
-			UseSSL:     storageSSL,
+			Endpoint:      getEnv("STORAGE_ENDPOINT", "http://127.0.0.1:9000"),
+			AccessKey:     getEnv("STORAGE_ACCESS_KEY", "bioverse_minio"),
+			SecretKey:     getEnv("STORAGE_SECRET_KEY", "bioverse_minio_secret"),
+			BucketName:    getEnv("STORAGE_BUCKET_NAME", "bioverse-media"),
+			Region:        getEnv("STORAGE_REGION", "us-east-1"),
+			PublicBaseURL: getEnv("STORAGE_PUBLIC_BASE_URL", ""),
+			UseSSL:        storageSSL,
 		},
 		Payment: PaymentConfig{
 			XenditSecretKey:    getEnv("XENDIT_SECRET_KEY", ""),
