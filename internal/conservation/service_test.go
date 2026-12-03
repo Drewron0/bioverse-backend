@@ -30,12 +30,24 @@ func TestConservationService(t *testing.T) {
 	svc := conservation.NewService(pool, queries)
 
 	// 1. List Projects
-	projects, err := svc.ListProjects(ctx)
+	projects, err := svc.ListProjects(ctx, false)
 	if err != nil {
 		t.Fatalf("failed to list projects: %v", err)
 	}
 	if len(projects) == 0 {
 		t.Fatalf("expected at least 1 seeded conservation project")
+	}
+	for _, p := range projects {
+		if p.Status != store.ProjectStatusOpenForDonation {
+			t.Errorf("public list returned project %s with status %s", p.ID, p.Status)
+		}
+	}
+	allProjects, err := svc.ListProjects(ctx, true)
+	if err != nil {
+		t.Fatalf("failed to list all projects: %v", err)
+	}
+	if len(allProjects) < len(projects) {
+		t.Errorf("admin list (%d) must include every public project (%d)", len(allProjects), len(projects))
 	}
 
 	// 2. Get Project Detail

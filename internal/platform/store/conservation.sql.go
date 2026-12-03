@@ -673,7 +673,7 @@ SELECT cp.id, cp.zone_id, cp.title, cp.description, cp.objectives, cp.category,
        ), 0)::bigint AS contributors_count
 FROM conservation_projects cp
 JOIN conservation_zones cz ON cp.zone_id = cz.id
-WHERE cp.status = 'open_for_donation'
+WHERE ($1::boolean OR cp.status = 'open_for_donation')
 ORDER BY cp.created_at DESC
 `
 
@@ -713,8 +713,10 @@ type ListConservationProjectsRow struct {
 	ContributorsCount     int64                     `json:"contributors_count"`
 }
 
-func (q *Queries) ListConservationProjects(ctx context.Context) ([]ListConservationProjectsRow, error) {
-	rows, err := q.db.Query(ctx, listConservationProjects)
+// include_all = true lists every status for the admin console;
+// the public app passes false and only sees projects open for donation.
+func (q *Queries) ListConservationProjects(ctx context.Context, includeAll bool) ([]ListConservationProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listConservationProjects, includeAll)
 	if err != nil {
 		return nil, err
 	}

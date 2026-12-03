@@ -109,7 +109,9 @@ type Querier interface {
 	ListAllMissions(ctx context.Context) ([]EcoMissions, error)
 	ListCompanies(ctx context.Context) ([]Companies, error)
 	ListCompanyMembers(ctx context.Context, companyID uuid.UUID) ([]CompanyMembers, error)
-	ListConservationProjects(ctx context.Context) ([]ListConservationProjectsRow, error)
+	// include_all = true lists every status for the admin console;
+	// the public app passes false and only sees projects open for donation.
+	ListConservationProjects(ctx context.Context, includeAll bool) ([]ListConservationProjectsRow, error)
 	ListConservationZones(ctx context.Context) ([]ConservationZones, error)
 	ListContractsByCompanyID(ctx context.Context, companyID uuid.UUID) ([]ListContractsByCompanyIDRow, error)
 	ListCoralFragmentsByUserID(ctx context.Context, adoptedByUserID pgtype.UUID) ([]ListCoralFragmentsByUserIDRow, error)

@@ -53,6 +53,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMiddleware, adminMiddleware f
 			ops.Post("/v1/admin/conservation/zones", h.handleAdminCreateZone)
 			ops.Get("/v1/admin/conservation/zones", h.handleAdminListZones)
 			ops.Put("/v1/admin/conservation/zones/{id}", h.handleAdminUpdateZone)
+			ops.Get("/v1/admin/conservation/projects", h.handleAdminListProjects)
 			ops.Post("/v1/admin/conservation/projects", h.handleAdminCreateProject)
 			ops.Put("/v1/admin/conservation/projects/{id}", h.handleAdminUpdateProject)
 			ops.Post("/v1/admin/conservation/frames", h.handleAdminCreateFrame)
@@ -98,6 +99,16 @@ type projectResponse struct {
 }
 
 func (h *Handler) handleListProjects(w http.ResponseWriter, r *http.Request) {
+	h.listProjects(w, r, false)
+}
+
+// handleAdminListProjects lists projects in every status (draft, closed,
+// planting...) so admins can find and edit them.
+func (h *Handler) handleAdminListProjects(w http.ResponseWriter, r *http.Request) {
+	h.listProjects(w, r, true)
+}
+
+func (h *Handler) listProjects(w http.ResponseWriter, r *http.Request, includeAll bool) {
 	limitStr := r.URL.Query().Get("limit")
 	limit := 20
 	if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
@@ -112,7 +123,7 @@ func (h *Handler) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	statusFilter := r.URL.Query().Get("status")
 	cursor := r.URL.Query().Get("cursor")
 
-	projects, err := h.service.ListProjects(r.Context())
+	projects, err := h.service.ListProjects(r.Context(), includeAll)
 	if err != nil {
 		httperr.InternalServerError(w, r)
 		return

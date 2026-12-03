@@ -36,9 +36,10 @@ func NewService(pool *pgxpool.Pool, q store.Querier) *Service {
 	}
 }
 
-// ListProjects returns all active conservation projects open for donation.
-func (s *Service) ListProjects(ctx context.Context) ([]store.ListConservationProjectsRow, error) {
-	return s.store.ListConservationProjects(ctx)
+// ListProjects returns projects open for donation, or every project
+// (drafts and closed ones too) when includeAll is set for the admin console.
+func (s *Service) ListProjects(ctx context.Context, includeAll bool) ([]store.ListConservationProjectsRow, error) {
+	return s.store.ListConservationProjects(ctx, includeAll)
 }
 
 // GetProject returns a single conservation project by its UUID.
