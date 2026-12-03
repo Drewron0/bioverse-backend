@@ -200,7 +200,7 @@ func setupRouter(cfg *config.Config, log *slog.Logger, db *pgxpool.Pool) http.Ha
 			cvVerifier = &gamification.StubCVVerifier{}
 		}
 		gamificationService := gamification.NewService(db, queries, cvVerifier)
-		fallbackAutoApprove := true
+		fallbackAutoApprove := cfg.App.Environment != "production"
 		if val := os.Getenv("CV_FALLBACK_AUTO_APPROVE"); val != "" {
 			fallbackAutoApprove = strings.ToLower(strings.TrimSpace(val)) == "true" || val == "1"
 		}

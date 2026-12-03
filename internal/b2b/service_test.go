@@ -167,5 +167,30 @@ func TestB2BAndESGEndToEnd(t *testing.T) {
 		t.Errorf("expected company ID %s, got %s", company.ID, foundMember.CompanyID)
 	}
 
-	t.Logf("B2B contract, quota exhaust invariant, dashboard, and ESG reporting verified for %s", company.LegalName)
+	// 11. Verify Visual Proof, Brand Assets, Settings update, and Export payload
+	vp, err := b2bSvc.GetVisualProof(ctx, company.ID, 0)
+	if err != nil {
+		t.Fatalf("failed to get visual proof: %v", err)
+	}
+	if vp.MetadataTransparency["hash_verified"] == "" {
+		t.Errorf("expected non-empty hash_verified")
+	}
+
+	newPlaque := "SAMUDERA LESTARI MARINE GUARDIAN"
+	updatedSettings, err := b2bSvc.UpdateCompanySettings(ctx, company.ID, b2b.UpdateCompanySettingsInput{
+		DefaultPlaqueInscriptionText: &newPlaque,
+	})
+	if err != nil || updatedSettings.DefaultPlaqueInscriptionText != newPlaque {
+		t.Fatalf("failed to update company settings: %v", err)
+	}
+
+	exportPayload, err := b2bSvc.BuildReportExportPayload(ctx, company.ID, rep.ID)
+	if err != nil {
+		t.Fatalf("failed to build ESG export payload: %v", err)
+	}
+	if pdf := b2b.BuildESGPDF(exportPayload); len(pdf) < 200 {
+		t.Errorf("expected non-trivial PDF output, got %d bytes", len(pdf))
+	}
+
+	t.Logf("B2B contract, quota exhaust invariant, dashboard, SROI, visual proof, settings, and ESG export verified for %s", company.LegalName)
 }
