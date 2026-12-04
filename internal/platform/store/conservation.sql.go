@@ -927,6 +927,55 @@ func (q *Queries) ListCoralMilestonesByFragmentID(ctx context.Context, coralFrag
 	return items, nil
 }
 
+const listDonationUnitMilestones = `-- name: ListDonationUnitMilestones :many
+SELECT me.id, me.milestone_month, me.milestone_title, me.media_url,
+       me.is_verified_healthy, me.subtitle_metrics, me.captured_at, me.created_at
+FROM media_evidences me
+WHERE me.donation_id = $1 AND me.milestone_month IS NOT NULL
+ORDER BY me.milestone_month ASC, me.captured_at ASC
+`
+
+type ListDonationUnitMilestonesRow struct {
+	ID                uuid.UUID          `json:"id"`
+	MilestoneMonth    pgtype.Int4        `json:"milestone_month"`
+	MilestoneTitle    pgtype.Text        `json:"milestone_title"`
+	MediaUrl          string             `json:"media_url"`
+	IsVerifiedHealthy bool               `json:"is_verified_healthy"`
+	SubtitleMetrics   pgtype.Text        `json:"subtitle_metrics"`
+	CapturedAt        pgtype.Timestamptz `json:"captured_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+// Milestone photos recorded for a mangrove/tree unit (one paid donation).
+func (q *Queries) ListDonationUnitMilestones(ctx context.Context, donationID pgtype.UUID) ([]ListDonationUnitMilestonesRow, error) {
+	rows, err := q.db.Query(ctx, listDonationUnitMilestones, donationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDonationUnitMilestonesRow
+	for rows.Next() {
+		var i ListDonationUnitMilestonesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MilestoneMonth,
+			&i.MilestoneTitle,
+			&i.MediaUrl,
+			&i.IsVerifiedHealthy,
+			&i.SubtitleMetrics,
+			&i.CapturedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNewsArticles = `-- name: ListNewsArticles :many
 SELECT id, title, category, summary, content, thumbnail_url, is_featured, published_at, created_at
 FROM news_articles
@@ -953,6 +1002,117 @@ func (q *Queries) ListNewsArticles(ctx context.Context, limit int32) ([]NewsArti
 			&i.IsFeatured,
 			&i.PublishedAt,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectUnitsForAdmin = `-- name: ListProjectUnitsForAdmin :many
+WITH units AS (
+    SELECT cf.id,
+           'coral_fragment'::text AS unit_kind,
+           cf.fragment_code::text AS unit_code,
+           COALESCE(cf.nickname, '')::text AS nickname,
+           cf.lifecycle_status::text AS status,
+           cf.planted_at AS planted_at,
+           cf.created_at AS created_at,
+           1::int AS quantity,
+           cf.adopted_by_user_id AS owner_user_id
+    FROM coral_fragments cf
+    WHERE cf.project_id = $1
+    UNION ALL
+    SELECT d.id,
+           'donation'::text,
+           ''::text,
+           ''::text,
+           'planted'::text,
+           d.paid_at,
+           d.created_at,
+           d.unit_quantity,
+           d.user_id
+    FROM donations d
+    JOIN conservation_projects dp ON dp.id = d.project_id
+    WHERE d.project_id = $1
+      AND d.payment_status = 'paid'
+      AND dp.category != 'coral'
+)
+SELECT u.id, u.unit_kind, u.unit_code, u.nickname, u.status, u.planted_at,
+       u.created_at, u.quantity,
+       cp.category::text AS category,
+       cz.ecosystem_type::text AS ecosystem,
+       ow.full_name AS owner_full_name,
+       ow.email AS owner_email,
+       ARRAY(
+           SELECT DISTINCT me.milestone_month
+           FROM media_evidences me
+           WHERE me.milestone_month IS NOT NULL
+             AND (me.coral_fragment_id = u.id OR me.donation_id = u.id)
+           ORDER BY me.milestone_month
+       )::int[] AS milestone_months_with_media,
+       COUNT(*) OVER () AS total_count
+FROM units u
+JOIN conservation_projects cp ON cp.id = $1
+JOIN conservation_zones cz ON cz.id = cp.zone_id
+LEFT JOIN users ow ON ow.id = u.owner_user_id
+ORDER BY u.created_at ASC, u.id ASC
+LIMIT $3 OFFSET $2
+`
+
+type ListProjectUnitsForAdminParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	RowOffset int32     `json:"row_offset"`
+	RowLimit  int32     `json:"row_limit"`
+}
+
+type ListProjectUnitsForAdminRow struct {
+	ID                       uuid.UUID          `json:"id"`
+	UnitKind                 string             `json:"unit_kind"`
+	UnitCode                 string             `json:"unit_code"`
+	Nickname                 string             `json:"nickname"`
+	Status                   string             `json:"status"`
+	PlantedAt                pgtype.Timestamptz `json:"planted_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	Quantity                 int32              `json:"quantity"`
+	Category                 string             `json:"category"`
+	Ecosystem                string             `json:"ecosystem"`
+	OwnerFullName            pgtype.Text        `json:"owner_full_name"`
+	OwnerEmail               pgtype.Text        `json:"owner_email"`
+	MilestoneMonthsWithMedia []int32            `json:"milestone_months_with_media"`
+	TotalCount               int64              `json:"total_count"`
+}
+
+// Adopted units of one project for the admin console: coral fragments for
+// coral projects, one row per paid donation for mangrove/tree projects.
+func (q *Queries) ListProjectUnitsForAdmin(ctx context.Context, arg ListProjectUnitsForAdminParams) ([]ListProjectUnitsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listProjectUnitsForAdmin, arg.ProjectID, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectUnitsForAdminRow
+	for rows.Next() {
+		var i ListProjectUnitsForAdminRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UnitKind,
+			&i.UnitCode,
+			&i.Nickname,
+			&i.Status,
+			&i.PlantedAt,
+			&i.CreatedAt,
+			&i.Quantity,
+			&i.Category,
+			&i.Ecosystem,
+			&i.OwnerFullName,
+			&i.OwnerEmail,
+			&i.MilestoneMonthsWithMedia,
+			&i.TotalCount,
 		); err != nil {
 			return nil, err
 		}

@@ -51,13 +51,23 @@ INSERT INTO media_evidences (
     id, project_id, spider_frame_id, coral_fragment_id, company_id,
     captured_by_operator_id, uploaded_by_admin_id, media_type,
     milestone_month, milestone_title, subtitle_metrics, media_url,
-    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, captured_at
+    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, captured_at,
+    donation_id
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8,
     $9, $10, $11, $12,
-    $13, $14, $15, $16, $17
+    $13, $14, $15, $16, $17,
+    $18
 ) RETURNING *;
+
+-- name: UpdateCoralFragmentLatestPhoto :exec
+-- Keeps the fragment card photo in step with the newest milestone photo.
+UPDATE coral_fragments
+SET latest_photo_url = $2,
+    last_monitored_at = $3
+WHERE id = $1
+  AND (last_monitored_at IS NULL OR last_monitored_at <= $3);
 
 -- name: ListMediaEvidencesByFragmentID :many
 SELECT * FROM media_evidences

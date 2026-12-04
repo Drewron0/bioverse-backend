@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Drewron0/bioverse-backend/internal/identity"
@@ -56,6 +57,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMiddleware, adminMiddleware f
 			ops.Get("/v1/admin/conservation/projects", h.handleAdminListProjects)
 			ops.Post("/v1/admin/conservation/projects", h.handleAdminCreateProject)
 			ops.Put("/v1/admin/conservation/projects/{id}", h.handleAdminUpdateProject)
+			ops.Get("/v1/admin/conservation/projects/{id}/fragments", h.handleAdminListProjectUnits)
 			ops.Post("/v1/admin/conservation/frames", h.handleAdminCreateFrame)
 			ops.Get("/v1/admin/conservation/frames", h.handleAdminListFrames)
 		})
@@ -442,73 +444,43 @@ func (h *Handler) handleListMyUnits(w http.ResponseWriter, r *http.Request) {
 			health = string(c.HealthStatus.EnvironmentalHealthStatus)
 		}
 
-		dbMilestones, _ := h.service.ListCoralMilestones(r.Context(), c.ID)
-		milestones := make([]unitMilestoneItem, 0, 3)
-
-		if len(dbMilestones) > 0 {
-			for _, m := range dbMilestones {
-				var sub *string
-				if m.SubtitleMetrics.Valid {
-					sub = &m.SubtitleMetrics.String
-				}
-				hStatus := health
-				if m.HealthStatus.Valid {
-					hStatus = string(m.HealthStatus.EnvironmentalHealthStatus)
-				}
-				milestones = append(milestones, unitMilestoneItem{
-					MilestoneMonth:    m.MilestoneMonth.Int32,
-					MilestoneTitle:    m.MilestoneTitle.String,
-					MediaURL:          m.MediaUrl,
-					IsVerifiedHealthy: m.IsVerifiedHealthy,
-					HealthStatus:      hStatus,
-					SubtitleMetrics:   sub,
-					CapturedAt:        m.CapturedAt.Time.Format(time.RFC3339),
-				})
-			}
-		} else {
-			defaultPhoto := "https://images.unsplash.com/photo-1546026423-cc4642628d2b"
-			if photo != nil {
-				defaultPhoto = *photo
-			}
-			plantedTime := c.CreatedAt.Time
-			if c.PlantedAt.Valid {
-				plantedTime = c.PlantedAt.Time
-			}
-
-			sub1 := "Jadwal monitoring bulan ke-1: Target pemantauan adaptasi substrat dan polip karang"
-			sub3 := "Jadwal monitoring bulan ke-3: Target pemantauan percabangan dan kalsifikasi struktur"
-			sub6 := "Jadwal monitoring bulan ke-6: Target pemantauan koloni mandiri dan biota karang"
-
-			milestones = append(milestones,
-				unitMilestoneItem{
-					MilestoneMonth:    1,
-					MilestoneTitle:    "Bulan 1: Penempelan & Adaptasi Substrat",
-					MediaURL:          defaultPhoto,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub1,
-					CapturedAt:        plantedTime.AddDate(0, 1, 0).Format(time.RFC3339),
-				},
-				unitMilestoneItem{
-					MilestoneMonth:    3,
-					MilestoneTitle:    "Bulan 3: Pertumbuhan Cabang & Kalsifikasi",
-					MediaURL:          defaultPhoto,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub3,
-					CapturedAt:        plantedTime.AddDate(0, 3, 0).Format(time.RFC3339),
-				},
-				unitMilestoneItem{
-					MilestoneMonth:    6,
-					MilestoneTitle:    "Bulan 6: Koloni Mandiri & Ekosistem Mikro",
-					MediaURL:          defaultPhoto,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub6,
-					CapturedAt:        plantedTime.AddDate(0, 6, 0).Format(time.RFC3339),
-				},
-			)
+		dbMilestones, err := h.service.ListCoralMilestones(r.Context(), c.ID)
+		if err != nil {
+			httperr.InternalServerError(w, r)
+			return
 		}
+		recorded := make([]recordedMilestone, 0, len(dbMilestones))
+		for _, m := range dbMilestones {
+			if !m.MilestoneMonth.Valid {
+				continue
+			}
+			var sub *string
+			if m.SubtitleMetrics.Valid {
+				sub = &m.SubtitleMetrics.String
+			}
+			hStatus := health
+			if m.HealthStatus.Valid {
+				hStatus = string(m.HealthStatus.EnvironmentalHealthStatus)
+			}
+			recorded = append(recorded, recordedMilestone{
+				Month:             m.MilestoneMonth.Int32,
+				Title:             m.MilestoneTitle.String,
+				MediaURL:          m.MediaUrl,
+				IsVerifiedHealthy: m.IsVerifiedHealthy,
+				HealthStatus:      hStatus,
+				Subtitle:          sub,
+				CapturedAt:        m.CapturedAt.Time,
+			})
+		}
+		defaultPhoto := "https://images.unsplash.com/photo-1546026423-cc4642628d2b"
+		if photo != nil {
+			defaultPhoto = *photo
+		}
+		plantedTime := c.CreatedAt.Time
+		if c.PlantedAt.Valid {
+			plantedTime = c.PlantedAt.Time
+		}
+		milestones := buildUnitMilestones(coralMilestoneTemplates, recorded, plantedTime, defaultPhoto)
 
 		units = append(units, conservationUnitItem{
 			ID:              c.ID.String(),
@@ -541,80 +513,43 @@ func (h *Handler) handleListMyUnits(w http.ResponseWriter, r *http.Request) {
 			plantedStr = &s
 		}
 
-		prefix := "MNG"
-		if du.ProjectCategory == "tree" {
-			prefix = "TRE"
-		}
-		unitCode := fmt.Sprintf("%s-%s", prefix, du.ID.String()[:8])
+		unitCode := donationUnitCode(du.ProjectCategory, du.ID)
 
-		milestones := make([]unitMilestoneItem, 0, 3)
-		if du.ProjectCategory == "mangrove" {
-			sub1 := "Jadwal monitoring bulan ke-1: Target pemantauan bibit mangrove dan ajir pelindung"
-			sub3 := "Jadwal monitoring bulan ke-3: Target pemantauan perkembangan akar tunjang dan helai daun"
-			sub6 := "Jadwal monitoring bulan ke-6: Target pemantauan sabuk hijau mangrove pesisir"
-			milestones = append(milestones,
-				unitMilestoneItem{
-					MilestoneMonth:    1,
-					MilestoneTitle:    "Bulan 1: Penanaman Bibit Mangrove",
-					MediaURL:          du.ProjectImageUrl,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub1,
-					CapturedAt:        paidTime.AddDate(0, 1, 0).Format(time.RFC3339),
-				},
-				unitMilestoneItem{
-					MilestoneMonth:    3,
-					MilestoneTitle:    "Bulan 3: Perkembangan Akar Tunjang",
-					MediaURL:          du.ProjectImageUrl,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub3,
-					CapturedAt:        paidTime.AddDate(0, 3, 0).Format(time.RFC3339),
-				},
-				unitMilestoneItem{
-					MilestoneMonth:    6,
-					MilestoneTitle:    "Bulan 6: Pemantapan Sabuk Hijau Pesisir",
-					MediaURL:          du.ProjectImageUrl,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub6,
-					CapturedAt:        paidTime.AddDate(0, 6, 0).Format(time.RFC3339),
-				},
-			)
-		} else {
-			sub1 := "Jadwal monitoring bulan ke-1: Target pemantauan bibit pohon di lereng"
-			sub3 := "Jadwal monitoring bulan ke-3: Target pemantauan penguatan batang dan perakaran tanah dalam"
-			sub6 := "Jadwal monitoring bulan ke-6: Target pemantauan pembentukan kanopi dan resapan air"
-			milestones = append(milestones,
-				unitMilestoneItem{
-					MilestoneMonth:    1,
-					MilestoneTitle:    "Bulan 1: Penanaman Pohon di Lereng",
-					MediaURL:          du.ProjectImageUrl,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub1,
-					CapturedAt:        paidTime.AddDate(0, 1, 0).Format(time.RFC3339),
-				},
-				unitMilestoneItem{
-					MilestoneMonth:    3,
-					MilestoneTitle:    "Bulan 3: Penguatan Batang & Perakaran",
-					MediaURL:          du.ProjectImageUrl,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub3,
-					CapturedAt:        paidTime.AddDate(0, 3, 0).Format(time.RFC3339),
-				},
-				unitMilestoneItem{
-					MilestoneMonth:    6,
-					MilestoneTitle:    "Bulan 6: Pembentukan Kanopi & Konservasi Air",
-					MediaURL:          du.ProjectImageUrl,
-					IsVerifiedHealthy: false,
-					HealthStatus:      "scheduled",
-					SubtitleMetrics:   &sub6,
-					CapturedAt:        paidTime.AddDate(0, 6, 0).Format(time.RFC3339),
-				},
-			)
+		dbMilestones, err := h.service.ListDonationUnitMilestones(r.Context(), du.ID)
+		if err != nil {
+			httperr.InternalServerError(w, r)
+			return
 		}
+		recorded := make([]recordedMilestone, 0, len(dbMilestones))
+		for _, m := range dbMilestones {
+			if !m.MilestoneMonth.Valid {
+				continue
+			}
+			var sub *string
+			if m.SubtitleMetrics.Valid {
+				sub = &m.SubtitleMetrics.String
+			}
+			hStatus := "healthy"
+			if !m.IsVerifiedHealthy {
+				hStatus = "stressed"
+			}
+			recorded = append(recorded, recordedMilestone{
+				Month:             m.MilestoneMonth.Int32,
+				Title:             m.MilestoneTitle.String,
+				MediaURL:          m.MediaUrl,
+				IsVerifiedHealthy: m.IsVerifiedHealthy,
+				HealthStatus:      hStatus,
+				Subtitle:          sub,
+				CapturedAt:        m.CapturedAt.Time,
+			})
+			// The latest milestone photo replaces the project stock image on the card.
+			photo = m.MediaUrl
+		}
+		templates := treeMilestoneTemplates
+		if du.ProjectCategory == string(store.ProjectCategoryMangrove) {
+			templates = mangroveMilestoneTemplates
+		}
+		milestones := buildUnitMilestones(templates, recorded, paidTime, du.ProjectImageUrl)
 
 		units = append(units, conservationUnitItem{
 			ID:              du.ID.String(),
@@ -1147,4 +1082,110 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+// adminProjectUnitItem is one adopted unit of a project, as listed for the
+// admin console when attaching a milestone photo.
+type adminProjectUnitItem struct {
+	ID string `json:"id"`
+	// Kind is "coral_fragment" (send coral_fragment_id to fieldops/media) or
+	// "donation" (mangrove/tree unit: send donation_id).
+	Kind                     string  `json:"kind"`
+	Label                    string  `json:"label"`
+	UnitCode                 string  `json:"unit_code"`
+	Nickname                 *string `json:"nickname"`
+	Category                 string  `json:"category"`
+	Ecosystem                string  `json:"ecosystem"`
+	Status                   string  `json:"status"`
+	Quantity                 int32   `json:"quantity"`
+	PlantedAt                *string `json:"planted_at"`
+	CreatedAt                string  `json:"created_at"`
+	OwnerDisplayName         *string `json:"owner_display_name"`
+	OwnerEmailMasked         *string `json:"owner_email_masked"`
+	MilestoneMonthsWithMedia []int32 `json:"milestone_months_with_media"`
+}
+
+// handleAdminListProjectUnits lists a project's adopted units (coral
+// fragments, or paid mangrove/tree donations) so an admin can pick which unit
+// a field photo belongs to. Paged with limit (default 50, max 200) and offset.
+func (h *Handler) handleAdminListProjectUnits(w http.ResponseWriter, r *http.Request) {
+	projectID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid project UUID", nil)
+		return
+	}
+
+	limit := int32(50)
+	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 {
+		if l > 200 {
+			l = 200
+		}
+		limit = int32(l)
+	}
+	offset := int32(0)
+	if o, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && o >= 0 {
+		offset = int32(o)
+	}
+
+	page, err := h.service.ListProjectUnitsForAdmin(r.Context(), projectID, limit, offset)
+	if err != nil {
+		if errors.Is(err, ErrProjectNotFound) {
+			httperr.NotFound(w, r, "Conservation project not found.")
+			return
+		}
+		httperr.InternalServerError(w, r)
+		return
+	}
+
+	items := make([]adminProjectUnitItem, 0, len(page.Items))
+	for _, u := range page.Items {
+		item := adminProjectUnitItem{
+			ID:                       u.ID.String(),
+			Kind:                     u.UnitKind,
+			UnitCode:                 u.UnitCode,
+			Category:                 u.Category,
+			Ecosystem:                u.Ecosystem,
+			Status:                   u.Status,
+			Quantity:                 u.Quantity,
+			CreatedAt:                u.CreatedAt.Time.UTC().Format(time.RFC3339),
+			MilestoneMonthsWithMedia: u.MilestoneMonthsWithMedia,
+		}
+		if item.MilestoneMonthsWithMedia == nil {
+			item.MilestoneMonthsWithMedia = []int32{}
+		}
+		if u.UnitKind == UnitKindDonation {
+			item.UnitCode = donationUnitCode(u.Category, u.ID)
+		}
+		item.Label = item.UnitCode
+		if u.Nickname != "" {
+			nick := u.Nickname
+			item.Nickname = &nick
+			item.Label = fmt.Sprintf("%s (%s)", item.UnitCode, nick)
+		}
+		if u.UnitKind == UnitKindDonation && u.Quantity > 1 {
+			item.Label = fmt.Sprintf("%s x%d", item.Label, u.Quantity)
+		}
+		if u.PlantedAt.Valid {
+			p := u.PlantedAt.Time.UTC().Format(time.RFC3339)
+			item.PlantedAt = &p
+		}
+		if u.OwnerEmail.Valid {
+			masked := MaskEmail(u.OwnerEmail.String)
+			item.OwnerEmailMasked = &masked
+		}
+		if u.OwnerFullName.Valid && strings.TrimSpace(u.OwnerFullName.String) != "" {
+			name := strings.TrimSpace(u.OwnerFullName.String)
+			item.OwnerDisplayName = &name
+		} else if item.OwnerEmailMasked != nil {
+			item.OwnerDisplayName = item.OwnerEmailMasked
+		}
+		items = append(items, item)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":  items,
+		"total":  page.Total,
+		"limit":  limit,
+		"offset": offset,
+	})
 }

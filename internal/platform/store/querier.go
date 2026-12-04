@@ -116,6 +116,8 @@ type Querier interface {
 	ListContractsByCompanyID(ctx context.Context, companyID uuid.UUID) ([]ListContractsByCompanyIDRow, error)
 	ListCoralFragmentsByUserID(ctx context.Context, adoptedByUserID pgtype.UUID) ([]ListCoralFragmentsByUserIDRow, error)
 	ListCoralMilestonesByFragmentID(ctx context.Context, coralFragmentID pgtype.UUID) ([]ListCoralMilestonesByFragmentIDRow, error)
+	// Milestone photos recorded for a mangrove/tree unit (one paid donation).
+	ListDonationUnitMilestones(ctx context.Context, donationID pgtype.UUID) ([]ListDonationUnitMilestonesRow, error)
 	ListDonationsByUserID(ctx context.Context, userID uuid.UUID) ([]ListDonationsByUserIDRow, error)
 	ListDonationsByUserIDWithCursor(ctx context.Context, arg ListDonationsByUserIDWithCursorParams) ([]ListDonationsByUserIDWithCursorRow, error)
 	ListDueSubscriptions(ctx context.Context, arg ListDueSubscriptionsParams) ([]DonationSubscriptions, error)
@@ -131,6 +133,9 @@ type Querier interface {
 	ListOperatorPayouts(ctx context.Context, operatorID uuid.UUID) ([]ListOperatorPayoutsRow, error)
 	ListOperatorWorkLogs(ctx context.Context, arg ListOperatorWorkLogsParams) ([]ListOperatorWorkLogsRow, error)
 	ListPendingMissionSubmissions(ctx context.Context, limit int32) ([]ListPendingMissionSubmissionsRow, error)
+	// Adopted units of one project for the admin console: coral fragments for
+	// coral projects, one row per paid donation for mangrove/tree projects.
+	ListProjectUnitsForAdmin(ctx context.Context, arg ListProjectUnitsForAdminParams) ([]ListProjectUnitsForAdminRow, error)
 	ListSpiderFramesByZoneID(ctx context.Context, zoneID uuid.UUID) ([]SpiderFrames, error)
 	ListSubmissionsByUserID(ctx context.Context, arg ListSubmissionsByUserIDParams) ([]ListSubmissionsByUserIDRow, error)
 	ListSubmissionsForAdmin(ctx context.Context, arg ListSubmissionsForAdminParams) ([]ListSubmissionsForAdminRow, error)
@@ -160,6 +165,8 @@ type Querier interface {
 	UpdateAdminMFASecret(ctx context.Context, arg UpdateAdminMFASecretParams) error
 	UpdateConservationProject(ctx context.Context, arg UpdateConservationProjectParams) (ConservationProjects, error)
 	UpdateConservationZone(ctx context.Context, arg UpdateConservationZoneParams) (ConservationZones, error)
+	// Keeps the fragment card photo in step with the newest milestone photo.
+	UpdateCoralFragmentLatestPhoto(ctx context.Context, arg UpdateCoralFragmentLatestPhotoParams) error
 	UpdateDigitalProduct(ctx context.Context, arg UpdateDigitalProductParams) (DigitalProducts, error)
 	UpdateDonationPaymentStatus(ctx context.Context, arg UpdateDonationPaymentStatusParams) (Donations, error)
 	UpdateMission(ctx context.Context, arg UpdateMissionParams) (EcoMissions, error)

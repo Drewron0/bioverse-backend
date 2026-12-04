@@ -31,6 +31,15 @@ var (
 	ErrInvalidPayoutStatusTransition = errors.New("invalid payout status transition")
 	// ErrPayoutNotApproved indicates payout cannot be disbursed without prior approval.
 	ErrPayoutNotApproved = errors.New("payout must be approved before disbursement")
+	// ErrMediaURLRequired indicates the milestone media has no media_url.
+	ErrMediaURLRequired = errors.New("media_url is required")
+	// ErrMediaProjectNotFound indicates project_id is missing or unknown.
+	ErrMediaProjectNotFound = errors.New("project not found")
+	// ErrMediaUnitConflict indicates both coral_fragment_id and donation_id were sent.
+	ErrMediaUnitConflict = errors.New("send coral_fragment_id or donation_id, not both")
+	// ErrMediaUnitNotInProject indicates the unit does not belong to the project
+	// (or the donation is unpaid, or a donation unit was sent for a coral project).
+	ErrMediaUnitNotInProject = errors.New("unit does not belong to this project")
 )
 
 // Service provides domain logic for field operations, operator KYC, work logs, and payouts.
@@ -94,25 +103,25 @@ func (s *Service) RegisterOperator(ctx context.Context, in RegisterOperatorInput
 	}
 
 	op, err := s.store.CreateFieldOperator(ctx, store.CreateFieldOperatorParams{
-		ID:                     opID,
-		ZoneID:                 in.ZoneID,
-		GroupID:                groupID,
-		VerifiedByAdminID:      pgtype.UUID{Valid: false},
-		FullName:               in.FullName,
-		CanLogin:               false,
-		Email:                  pgtype.Text{String: in.Email, Valid: in.Email != ""},
-		PhoneNumber:            in.PhoneNumber,
-		PasswordHash:           pgtype.Text{Valid: false},
-		OperatorRole:           in.OperatorRole,
-		NikEncrypted:           encryptedNIK,
-		NikHmac:                pgtype.Text{String: nikHash, Valid: true},
-		KycStatus:              store.KycVerificationStatusVerified,
-		BankCode:               pgtype.Text{String: in.BankCode, Valid: in.BankCode != ""},
-		BankAccountEncrypted:   encryptedBank,
-		BankAccountHolder:      pgtype.Text{String: in.BankAccountHolder, Valid: in.BankAccountHolder != ""},
-		RatePerPlantingIdr:     decimalutil.ToNumeric(in.RatePerPlantingIDR),
+		ID:                    opID,
+		ZoneID:                in.ZoneID,
+		GroupID:               groupID,
+		VerifiedByAdminID:     pgtype.UUID{Valid: false},
+		FullName:              in.FullName,
+		CanLogin:              false,
+		Email:                 pgtype.Text{String: in.Email, Valid: in.Email != ""},
+		PhoneNumber:           in.PhoneNumber,
+		PasswordHash:          pgtype.Text{Valid: false},
+		OperatorRole:          in.OperatorRole,
+		NikEncrypted:          encryptedNIK,
+		NikHmac:               pgtype.Text{String: nikHash, Valid: true},
+		KycStatus:             store.KycVerificationStatusVerified,
+		BankCode:              pgtype.Text{String: in.BankCode, Valid: in.BankCode != ""},
+		BankAccountEncrypted:  encryptedBank,
+		BankAccountHolder:     pgtype.Text{String: in.BankAccountHolder, Valid: in.BankAccountHolder != ""},
+		RatePerPlantingIdr:    decimalutil.ToNumeric(in.RatePerPlantingIDR),
 		RatePerMaintenanceIdr: decimalutil.ToNumeric(in.RatePerMaintenanceIDR),
-		IsActive:               true,
+		IsActive:              true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create operator: %w", err)
@@ -204,23 +213,81 @@ type RecordMediaEvidenceInput struct {
 	ProjectID       uuid.UUID
 	SpiderFrameID   *uuid.UUID
 	CoralFragmentID *uuid.UUID
-	CompanyID       *uuid.UUID
-	MilestoneMonth  int32
-	MilestoneTitle  string
-	MediaURL        string
-	RawArchiveURL   string
-	ImageBase64     string
-	Latitude        decimal.Decimal
-	Longitude       decimal.Decimal
-	DepthMeters     decimal.Decimal
-	CapturedAt      time.Time
-	Notes           string
+	// DonationID targets a mangrove/tree unit (one paid donation).
+	DonationID        *uuid.UUID
+	UploadedByAdminID *uuid.UUID
+	CompanyID         *uuid.UUID
+	MilestoneMonth    int32
+	MilestoneTitle    string
+	MediaURL          string
+	RawArchiveURL     string
+	ImageBase64       string
+	Latitude          decimal.Decimal
+	Longitude         decimal.Decimal
+	DepthMeters       decimal.Decimal
+	CapturedAt        time.Time
+	Notes             string
+}
+
+// validateMediaTarget checks that the project exists and that the optional
+// unit (coral fragment or mangrove/tree donation) belongs to it.
+func (s *Service) validateMediaTarget(ctx context.Context, in RecordMediaEvidenceInput) error {
+	if in.CoralFragmentID != nil && in.DonationID != nil {
+		return ErrMediaUnitConflict
+	}
+	if in.ProjectID == uuid.Nil {
+		return ErrMediaProjectNotFound
+	}
+	project, err := s.store.GetConservationProjectByID(ctx, in.ProjectID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMediaProjectNotFound
+		}
+		return fmt.Errorf("failed to load project: %w", err)
+	}
+
+	if in.CoralFragmentID != nil {
+		frag, err := s.store.GetCoralFragmentByID(ctx, *in.CoralFragmentID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrMediaUnitNotInProject
+			}
+			return fmt.Errorf("failed to load coral fragment: %w", err)
+		}
+		if frag.ProjectID != project.ID {
+			return ErrMediaUnitNotInProject
+		}
+	}
+
+	if in.DonationID != nil {
+		if project.Category == store.ProjectCategoryCoral {
+			// Coral donations are split into fragments; target the fragment instead.
+			return ErrMediaUnitNotInProject
+		}
+		d, err := s.store.GetDonationByID(ctx, *in.DonationID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrMediaUnitNotInProject
+			}
+			return fmt.Errorf("failed to load donation: %w", err)
+		}
+		if d.ProjectID != project.ID || d.PaymentStatus != store.PaymentStatusPaid {
+			return ErrMediaUnitNotInProject
+		}
+	}
+	return nil
 }
 
 // RecordMediaEvidence stores milestone photo updates (months 1, 3, 6) and extracts GPS/EXIF metadata if image payload is provided.
 func (s *Service) RecordMediaEvidence(ctx context.Context, in RecordMediaEvidenceInput) (*store.MediaEvidences, error) {
 	if in.MilestoneMonth != 1 && in.MilestoneMonth != 3 && in.MilestoneMonth != 6 {
 		return nil, ErrInvalidMilestoneMonth
+	}
+	if strings.TrimSpace(in.MediaURL) == "" {
+		return nil, ErrMediaURLRequired
+	}
+	if err := s.validateMediaTarget(ctx, in); err != nil {
+		return nil, err
 	}
 
 	lat := in.Latitude
@@ -249,6 +316,14 @@ func (s *Service) RecordMediaEvidence(ctx context.Context, in RecordMediaEvidenc
 	if in.CompanyID != nil {
 		compID = pgtype.UUID{Bytes: *in.CompanyID, Valid: true}
 	}
+	var donationID pgtype.UUID
+	if in.DonationID != nil {
+		donationID = pgtype.UUID{Bytes: *in.DonationID, Valid: true}
+	}
+	var adminID pgtype.UUID
+	if in.UploadedByAdminID != nil {
+		adminID = pgtype.UUID{Bytes: *in.UploadedByAdminID, Valid: true}
+	}
 
 	subtitle := fmt.Sprintf("Milestone Month %d Growth Update", in.MilestoneMonth)
 	if in.Notes != "" {
@@ -262,7 +337,7 @@ func (s *Service) RecordMediaEvidence(ctx context.Context, in RecordMediaEvidenc
 		CoralFragmentID:      fragID,
 		CompanyID:            compID,
 		CapturedByOperatorID: pgtype.UUID{Valid: false},
-		UploadedByAdminID:    pgtype.UUID{Valid: false},
+		UploadedByAdminID:    adminID,
 		MediaType:            store.EvidenceMediaTypePhoto,
 		MilestoneMonth:       pgtype.Int4{Int32: in.MilestoneMonth, Valid: true},
 		MilestoneTitle:       pgtype.Text{String: in.MilestoneTitle, Valid: true},
@@ -273,9 +348,20 @@ func (s *Service) RecordMediaEvidence(ctx context.Context, in RecordMediaEvidenc
 		DepthMeters:          decimalutil.ToNumeric(in.DepthMeters),
 		IsVerifiedHealthy:    true,
 		CapturedAt:           pgtype.Timestamptz{Time: in.CapturedAt, Valid: true},
+		DonationID:           donationID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to save media evidence: %w", err)
+	}
+
+	if in.CoralFragmentID != nil {
+		if err := s.store.UpdateCoralFragmentLatestPhoto(ctx, store.UpdateCoralFragmentLatestPhotoParams{
+			ID:              *in.CoralFragmentID,
+			LatestPhotoUrl:  pgtype.Text{String: in.MediaURL, Valid: true},
+			LastMonitoredAt: pgtype.Timestamptz{Time: in.CapturedAt, Valid: true},
+		}); err != nil {
+			return nil, fmt.Errorf("failed to update coral fragment photo: %w", err)
+		}
 	}
 
 	if s.pool != nil && (len(exifBytes) > 0 || strings.TrimSpace(in.RawArchiveURL) != "") {

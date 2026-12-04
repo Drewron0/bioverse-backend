@@ -257,6 +257,7 @@ type recordMediaRequest struct {
 	ProjectID       uuid.UUID       `json:"project_id"`
 	SpiderFrameID   *uuid.UUID      `json:"spider_frame_id,omitempty"`
 	CoralFragmentID *uuid.UUID      `json:"coral_fragment_id,omitempty"`
+	DonationID      *uuid.UUID      `json:"donation_id,omitempty"`
 	CompanyID       *uuid.UUID      `json:"company_id,omitempty"`
 	MilestoneMonth  int32           `json:"milestone_month"`
 	MilestoneTitle  string          `json:"milestone_title"`
@@ -287,28 +288,44 @@ func (h *Handler) handleRecordMedia(w http.ResponseWriter, r *http.Request) {
 		notes = *req.Notes
 	}
 
+	var adminID *uuid.UUID
+	if id, ok := identity.GetAdminIDFromContext(r.Context()); ok {
+		adminID = &id
+	}
+
 	ev, err := h.service.RecordMediaEvidence(r.Context(), RecordMediaEvidenceInput{
-		ProjectID:       req.ProjectID,
-		SpiderFrameID:   req.SpiderFrameID,
-		CoralFragmentID: req.CoralFragmentID,
-		CompanyID:       req.CompanyID,
-		MilestoneMonth:  req.MilestoneMonth,
-		MilestoneTitle:  req.MilestoneTitle,
-		MediaURL:        req.MediaURL,
-		RawArchiveURL:   req.RawArchiveURL,
-		ImageBase64:     req.ImageBase64,
-		Latitude:        req.Latitude,
-		Longitude:       req.Longitude,
-		DepthMeters:     req.DepthMeters,
-		CapturedAt:      capturedAt,
-		Notes:           notes,
+		ProjectID:         req.ProjectID,
+		SpiderFrameID:     req.SpiderFrameID,
+		CoralFragmentID:   req.CoralFragmentID,
+		DonationID:        req.DonationID,
+		UploadedByAdminID: adminID,
+		CompanyID:         req.CompanyID,
+		MilestoneMonth:    req.MilestoneMonth,
+		MilestoneTitle:    req.MilestoneTitle,
+		MediaURL:          req.MediaURL,
+		RawArchiveURL:     req.RawArchiveURL,
+		ImageBase64:       req.ImageBase64,
+		Latitude:          req.Latitude,
+		Longitude:         req.Longitude,
+		DepthMeters:       req.DepthMeters,
+		CapturedAt:        capturedAt,
+		Notes:             notes,
 	})
 	if err != nil {
-		if errors.Is(err, ErrInvalidMilestoneMonth) {
+		switch {
+		case errors.Is(err, ErrInvalidMilestoneMonth):
 			httperr.BadRequest(w, r, "milestone_month must be 1, 3, or 6", nil)
-			return
+		case errors.Is(err, ErrMediaURLRequired):
+			httperr.BadRequest(w, r, "media_url is required", nil)
+		case errors.Is(err, ErrMediaUnitConflict):
+			httperr.BadRequest(w, r, "Send coral_fragment_id (coral) or donation_id (mangrove/tree), not both.", nil)
+		case errors.Is(err, ErrMediaProjectNotFound):
+			httperr.NotFound(w, r, "Conservation project not found.")
+		case errors.Is(err, ErrMediaUnitNotInProject):
+			httperr.UnprocessableEntity(w, r, "The selected unit does not belong to this project. Use GET /v1/admin/conservation/projects/{id}/fragments to pick one.", nil)
+		default:
+			httperr.InternalServerError(w, r)
 		}
-		httperr.InternalServerError(w, r)
 		return
 	}
 

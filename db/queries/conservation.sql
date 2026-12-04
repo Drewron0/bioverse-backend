@@ -104,6 +104,66 @@ JOIN coral_fragments cf ON me.coral_fragment_id = cf.id
 WHERE me.coral_fragment_id = $1
 ORDER BY me.milestone_month ASC;
 
+-- name: ListDonationUnitMilestones :many
+-- Milestone photos recorded for a mangrove/tree unit (one paid donation).
+SELECT me.id, me.milestone_month, me.milestone_title, me.media_url,
+       me.is_verified_healthy, me.subtitle_metrics, me.captured_at, me.created_at
+FROM media_evidences me
+WHERE me.donation_id = $1 AND me.milestone_month IS NOT NULL
+ORDER BY me.milestone_month ASC, me.captured_at ASC;
+
+-- name: ListProjectUnitsForAdmin :many
+-- Adopted units of one project for the admin console: coral fragments for
+-- coral projects, one row per paid donation for mangrove/tree projects.
+WITH units AS (
+    SELECT cf.id,
+           'coral_fragment'::text AS unit_kind,
+           cf.fragment_code::text AS unit_code,
+           COALESCE(cf.nickname, '')::text AS nickname,
+           cf.lifecycle_status::text AS status,
+           cf.planted_at AS planted_at,
+           cf.created_at AS created_at,
+           1::int AS quantity,
+           cf.adopted_by_user_id AS owner_user_id
+    FROM coral_fragments cf
+    WHERE cf.project_id = sqlc.arg(project_id)
+    UNION ALL
+    SELECT d.id,
+           'donation'::text,
+           ''::text,
+           ''::text,
+           'planted'::text,
+           d.paid_at,
+           d.created_at,
+           d.unit_quantity,
+           d.user_id
+    FROM donations d
+    JOIN conservation_projects dp ON dp.id = d.project_id
+    WHERE d.project_id = sqlc.arg(project_id)
+      AND d.payment_status = 'paid'
+      AND dp.category != 'coral'
+)
+SELECT u.id, u.unit_kind, u.unit_code, u.nickname, u.status, u.planted_at,
+       u.created_at, u.quantity,
+       cp.category::text AS category,
+       cz.ecosystem_type::text AS ecosystem,
+       ow.full_name AS owner_full_name,
+       ow.email AS owner_email,
+       ARRAY(
+           SELECT DISTINCT me.milestone_month
+           FROM media_evidences me
+           WHERE me.milestone_month IS NOT NULL
+             AND (me.coral_fragment_id = u.id OR me.donation_id = u.id)
+           ORDER BY me.milestone_month
+       )::int[] AS milestone_months_with_media,
+       COUNT(*) OVER () AS total_count
+FROM units u
+JOIN conservation_projects cp ON cp.id = sqlc.arg(project_id)
+JOIN conservation_zones cz ON cz.id = cp.zone_id
+LEFT JOIN users ow ON ow.id = u.owner_user_id
+ORDER BY u.created_at ASC, u.id ASC
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
 -- name: ListUserAdoptedDonationUnits :many
 SELECT d.id, d.unit_quantity, d.created_at, d.paid_at,
        cp.id AS project_id, cp.title AS project_title, cp.category::text AS project_category,

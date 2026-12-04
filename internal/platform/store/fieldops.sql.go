@@ -101,13 +101,15 @@ INSERT INTO media_evidences (
     id, project_id, spider_frame_id, coral_fragment_id, company_id,
     captured_by_operator_id, uploaded_by_admin_id, media_type,
     milestone_month, milestone_title, subtitle_metrics, media_url,
-    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, captured_at
+    gps_latitude, gps_longitude, depth_meters, is_verified_healthy, captured_at,
+    donation_id
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8,
     $9, $10, $11, $12,
-    $13, $14, $15, $16, $17
-) RETURNING id, project_id, spider_frame_id, coral_fragment_id, company_id, captured_by_operator_id, verified_by_operator_id, uploaded_by_admin_id, media_type, milestone_month, milestone_title, subtitle_metrics, media_url, raw_archive_url, gps_latitude, gps_longitude, depth_meters, is_verified_healthy, cv_model_version, cv_confidence_score, cv_raw_response, exif_metadata, captured_at, created_at
+    $13, $14, $15, $16, $17,
+    $18
+) RETURNING id, project_id, spider_frame_id, coral_fragment_id, company_id, captured_by_operator_id, verified_by_operator_id, uploaded_by_admin_id, media_type, milestone_month, milestone_title, subtitle_metrics, media_url, raw_archive_url, gps_latitude, gps_longitude, depth_meters, is_verified_healthy, cv_model_version, cv_confidence_score, cv_raw_response, exif_metadata, captured_at, created_at, donation_id
 `
 
 type CreateMediaEvidenceParams struct {
@@ -128,6 +130,7 @@ type CreateMediaEvidenceParams struct {
 	DepthMeters          pgtype.Numeric     `json:"depth_meters"`
 	IsVerifiedHealthy    bool               `json:"is_verified_healthy"`
 	CapturedAt           pgtype.Timestamptz `json:"captured_at"`
+	DonationID           pgtype.UUID        `json:"donation_id"`
 }
 
 func (q *Queries) CreateMediaEvidence(ctx context.Context, arg CreateMediaEvidenceParams) (MediaEvidences, error) {
@@ -149,6 +152,7 @@ func (q *Queries) CreateMediaEvidence(ctx context.Context, arg CreateMediaEviden
 		arg.DepthMeters,
 		arg.IsVerifiedHealthy,
 		arg.CapturedAt,
+		arg.DonationID,
 	)
 	var i MediaEvidences
 	err := row.Scan(
@@ -176,6 +180,7 @@ func (q *Queries) CreateMediaEvidence(ctx context.Context, arg CreateMediaEviden
 		&i.ExifMetadata,
 		&i.CapturedAt,
 		&i.CreatedAt,
+		&i.DonationID,
 	)
 	return i, err
 }
@@ -552,7 +557,7 @@ func (q *Queries) ListFieldOperatorsByZone(ctx context.Context, zoneID uuid.UUID
 }
 
 const listMediaEvidencesByFragmentID = `-- name: ListMediaEvidencesByFragmentID :many
-SELECT id, project_id, spider_frame_id, coral_fragment_id, company_id, captured_by_operator_id, verified_by_operator_id, uploaded_by_admin_id, media_type, milestone_month, milestone_title, subtitle_metrics, media_url, raw_archive_url, gps_latitude, gps_longitude, depth_meters, is_verified_healthy, cv_model_version, cv_confidence_score, cv_raw_response, exif_metadata, captured_at, created_at FROM media_evidences
+SELECT id, project_id, spider_frame_id, coral_fragment_id, company_id, captured_by_operator_id, verified_by_operator_id, uploaded_by_admin_id, media_type, milestone_month, milestone_title, subtitle_metrics, media_url, raw_archive_url, gps_latitude, gps_longitude, depth_meters, is_verified_healthy, cv_model_version, cv_confidence_score, cv_raw_response, exif_metadata, captured_at, created_at, donation_id FROM media_evidences
 WHERE coral_fragment_id = $1
 ORDER BY milestone_month ASC, captured_at ASC
 `
@@ -591,6 +596,7 @@ func (q *Queries) ListMediaEvidencesByFragmentID(ctx context.Context, coralFragm
 			&i.ExifMetadata,
 			&i.CapturedAt,
 			&i.CreatedAt,
+			&i.DonationID,
 		); err != nil {
 			return nil, err
 		}
@@ -603,7 +609,7 @@ func (q *Queries) ListMediaEvidencesByFragmentID(ctx context.Context, coralFragm
 }
 
 const listMediaEvidencesByProjectID = `-- name: ListMediaEvidencesByProjectID :many
-SELECT id, project_id, spider_frame_id, coral_fragment_id, company_id, captured_by_operator_id, verified_by_operator_id, uploaded_by_admin_id, media_type, milestone_month, milestone_title, subtitle_metrics, media_url, raw_archive_url, gps_latitude, gps_longitude, depth_meters, is_verified_healthy, cv_model_version, cv_confidence_score, cv_raw_response, exif_metadata, captured_at, created_at FROM media_evidences
+SELECT id, project_id, spider_frame_id, coral_fragment_id, company_id, captured_by_operator_id, verified_by_operator_id, uploaded_by_admin_id, media_type, milestone_month, milestone_title, subtitle_metrics, media_url, raw_archive_url, gps_latitude, gps_longitude, depth_meters, is_verified_healthy, cv_model_version, cv_confidence_score, cv_raw_response, exif_metadata, captured_at, created_at, donation_id FROM media_evidences
 WHERE project_id = $1
 ORDER BY captured_at DESC
 LIMIT $2 OFFSET $3
@@ -649,6 +655,7 @@ func (q *Queries) ListMediaEvidencesByProjectID(ctx context.Context, arg ListMed
 			&i.ExifMetadata,
 			&i.CapturedAt,
 			&i.CreatedAt,
+			&i.DonationID,
 		); err != nil {
 			return nil, err
 		}
@@ -806,6 +813,26 @@ func (q *Queries) ListOperatorWorkLogs(ctx context.Context, arg ListOperatorWork
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateCoralFragmentLatestPhoto = `-- name: UpdateCoralFragmentLatestPhoto :exec
+UPDATE coral_fragments
+SET latest_photo_url = $2,
+    last_monitored_at = $3
+WHERE id = $1
+  AND (last_monitored_at IS NULL OR last_monitored_at <= $3)
+`
+
+type UpdateCoralFragmentLatestPhotoParams struct {
+	ID              uuid.UUID          `json:"id"`
+	LatestPhotoUrl  pgtype.Text        `json:"latest_photo_url"`
+	LastMonitoredAt pgtype.Timestamptz `json:"last_monitored_at"`
+}
+
+// Keeps the fragment card photo in step with the newest milestone photo.
+func (q *Queries) UpdateCoralFragmentLatestPhoto(ctx context.Context, arg UpdateCoralFragmentLatestPhotoParams) error {
+	_, err := q.db.Exec(ctx, updateCoralFragmentLatestPhoto, arg.ID, arg.LatestPhotoUrl, arg.LastMonitoredAt)
+	return err
 }
 
 const updateOperatorPayoutStatus = `-- name: UpdateOperatorPayoutStatus :one

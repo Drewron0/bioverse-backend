@@ -2069,6 +2069,7 @@ type MediaEvidences struct {
 	ExifMetadata         []byte             `json:"exif_metadata"`
 	CapturedAt           pgtype.Timestamptz `json:"captured_at"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	DonationID           pgtype.UUID        `json:"donation_id"`
 }
 
 type NewsArticles struct {
