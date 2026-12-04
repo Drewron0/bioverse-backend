@@ -29,6 +29,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMiddleware, adminMiddleware f
 	r.Route("/v1/app/catalog", func(cr chi.Router) {
 		cr.Get("/products", h.handleListProducts)
 		cr.Get("/plans", h.handleListPlans)
+		cr.Get("/exchange-rate", h.handleExchangeRate)
 	})
 
 	// Protected routes
