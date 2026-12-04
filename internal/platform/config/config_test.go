@@ -7,6 +7,9 @@ import (
 )
 
 func TestConfigLoadDefaults(t *testing.T) {
+	// Empty counts as unset, so a developer's exported env does not leak in.
+	t.Setenv("APP_NAME", "")
+	t.Setenv("JWT_ACCESS_EXPIRY", "")
 	_ = os.Setenv("PORT", "9090")
 	_ = os.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test?sslmode=disable")
 	defer func() {
@@ -131,5 +134,48 @@ func TestConfigStagingRejectsMissingGoogleClientID(t *testing.T) {
 	_, err := Load()
 	if err == nil {
 		t.Fatalf("expected error when GOOGLE_CLIENT_ID is missing in staging, got nil")
+	}
+}
+
+func TestParseAllowedOrigins(t *testing.T) {
+	got, err := parseAllowedOrigins("", "development")
+	if err != nil || len(got) != len(DevAllowedOrigins) {
+		t.Fatalf("development default: got %v, %v", got, err)
+	}
+
+	for _, env := range []string{"production", "staging"} {
+		got, err := parseAllowedOrigins("", env)
+		if err != nil || len(got) != 0 {
+			t.Errorf("%s with ALLOWED_ORIGINS unset must allow no origins, got %v, %v", env, got, err)
+		}
+		if _, err := parseAllowedOrigins("https://admin.example.com, *", env); err == nil {
+			t.Errorf("%s must refuse a bare *", env)
+		}
+	}
+
+	got, err = parseAllowedOrigins(" https://admin.example.com/ ,, http://localhost:5173 ,", "production")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []string{"https://admin.example.com", "http://localhost:5173"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	if got, err := parseAllowedOrigins("*", "development"); err != nil || len(got) != 1 {
+		t.Errorf("development may use *: got %v, %v", got, err)
+	}
+}
+
+func TestConfigLoadsAllowedOriginsFromEnv(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test?sslmode=disable")
+	t.Setenv("ALLOWED_ORIGINS", "http://localhost:5173")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(cfg.App.AllowedOrigins) != 1 || cfg.App.AllowedOrigins[0] != "http://localhost:5173" {
+		t.Errorf("got %v", cfg.App.AllowedOrigins)
 	}
 }

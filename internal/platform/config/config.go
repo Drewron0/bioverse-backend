@@ -143,16 +143,16 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid ALLOW_SIMULATE_PAID: %w", err)
 	}
 
-	originsRaw := getEnv("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173,http://localhost:8080")
-	origins := strings.Split(originsRaw, ",")
-	for i := range origins {
-		origins[i] = strings.TrimSpace(origins[i])
+	environment := getEnv("APP_ENV", "development")
+	origins, err := parseAllowedOrigins(getEnv("ALLOWED_ORIGINS", ""), environment)
+	if err != nil {
+		return nil, err
 	}
 
 	cfg := &Config{
 		App: AppConfig{
 			Name:           getEnv("APP_NAME", "BioVerse"),
-			Environment:    getEnv("APP_ENV", "development"),
+			Environment:    environment,
 			Port:           port,
 			LogLevel:       getEnv("LOG_LEVEL", "debug"),
 			AllowedOrigins: origins,
@@ -239,6 +239,40 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// DevAllowedOrigins are the browser origins allowed when ALLOWED_ORIGINS is
+// unset in development: the admin web (Vite, 5173), the B2B web (3000) and 8080.
+var DevAllowedOrigins = []string{"http://localhost:3000", "http://localhost:5173", "http://localhost:8080"}
+
+// parseAllowedOrigins turns the comma separated ALLOWED_ORIGINS value into the
+// CORS allow-list. Entries are trimmed, empty ones and trailing slashes are
+// dropped. One "*" inside an entry is a wildcard (e.g. "http://localhost:*").
+//
+// When the variable is unset, development gets DevAllowedOrigins while
+// staging and production get no browser origins at all. A bare "*" (every
+// origin, with credentials) is refused outside development.
+func parseAllowedOrigins(raw, environment string) ([]string, error) {
+	strict := environment == "production" || environment == "staging"
+	if strings.TrimSpace(raw) == "" {
+		if strict {
+			return []string{}, nil
+		}
+		return append([]string(nil), DevAllowedOrigins...), nil
+	}
+
+	origins := make([]string, 0, 4)
+	for _, o := range strings.Split(raw, ",") {
+		o = strings.TrimRight(strings.TrimSpace(o), "/")
+		if o == "" {
+			continue
+		}
+		if o == "*" && strict {
+			return nil, fmt.Errorf("ALLOWED_ORIGINS must list explicit origins in %s, \"*\" is not allowed", environment)
+		}
+		origins = append(origins, o)
+	}
+	return origins, nil
 }
 
 func getEnv(key, defaultVal string) string {

@@ -93,9 +93,16 @@ func Recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 }
 
 // CORSConfig builds a chi CORS handler from allowed origins.
+// An empty list denies every cross-origin browser request (go-chi/cors would
+// otherwise treat an empty list as "allow all").
 func CORSConfig(allowedOrigins []string) func(http.Handler) http.Handler {
+	var denyAll func(r *http.Request, origin string) bool
+	if len(allowedOrigins) == 0 {
+		denyAll = func(*http.Request, string) bool { return false }
+	}
 	return cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
+		AllowOriginFunc:  denyAll,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Request-ID"},
 		ExposedHeaders:   []string{"Link", "X-Request-ID"},
