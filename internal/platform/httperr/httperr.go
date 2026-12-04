@@ -83,6 +83,15 @@ func TooManyRequests(w http.ResponseWriter, r *http.Request, retryAfterSeconds i
 	Respond(w, r, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "Too Many Requests", detail, nil)
 }
 
+// TooManyRequestsWithCode writes a 429 Too Many Requests problem response with
+// a custom stable code and a Retry-After header.
+func TooManyRequestsWithCode(w http.ResponseWriter, r *http.Request, retryAfterSeconds int, code, detail string) {
+	if retryAfterSeconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds))
+	}
+	Respond(w, r, http.StatusTooManyRequests, code, "Too Many Requests", detail, nil)
+}
+
 // ServiceUnavailable writes a 503 Service Unavailable problem response.
 func ServiceUnavailable(w http.ResponseWriter, r *http.Request, detail string) {
 	Respond(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Service Unavailable", detail, nil)

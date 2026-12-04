@@ -24,6 +24,13 @@ LEFT JOIN coral_fragments cf ON vp.fragment_id = cf.id
 WHERE vp.id = $1 AND vp.user_id = $2
 LIMIT 1;
 
+-- name: LockVirtualPetForInteraction :one
+-- Row-locks the pet so concurrent interact calls are serialised and the
+-- cooldown check cannot be raced.
+SELECT * FROM virtual_pets
+WHERE id = $1 AND user_id = $2
+FOR UPDATE;
+
 -- name: CreateVirtualPet :one
 INSERT INTO virtual_pets (
     id, user_id, fragment_id, pet_name, pet_species, coral_type, is_primary

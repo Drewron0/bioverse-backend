@@ -67,7 +67,7 @@ func TestGamificationEndToEnd(t *testing.T) {
 	}
 
 	// 3. Interact with pet (Acep)
-	updatedAcep, err := gamifySvc.InteractWithPet(ctx, userID, petAcep.ID)
+	updatedAcep, err := gamifySvc.InteractWithPet(ctx, userID, petAcep.ID, gamification.PetInteractionFeed)
 	if err != nil {
 		t.Fatalf("failed to interact with pet: %v", err)
 	}

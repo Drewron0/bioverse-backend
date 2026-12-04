@@ -139,6 +139,9 @@ type Querier interface {
 	ListUserSubscriptions(ctx context.Context, userID uuid.UUID) ([]ListUserSubscriptionsRow, error)
 	ListVirtualPetsByUserID(ctx context.Context, userID uuid.UUID) ([]ListVirtualPetsByUserIDRow, error)
 	LockUserPoints(ctx context.Context, arg LockUserPointsParams) (LockUserPointsRow, error)
+	// Row-locks the pet so concurrent interact calls are serialised and the
+	// cooldown check cannot be raced.
+	LockVirtualPetForInteraction(ctx context.Context, arg LockVirtualPetForInteractionParams) (VirtualPets, error)
 	MarkAdminTokenUsed(ctx context.Context, id uuid.UUID) error
 	MarkAllNotificationsAsRead(ctx context.Context, userID uuid.UUID) error
 	MarkDonationExpired(ctx context.Context, id uuid.UUID) (Donations, error)

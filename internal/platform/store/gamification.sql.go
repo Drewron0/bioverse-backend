@@ -1260,6 +1260,42 @@ func (q *Queries) LockUserPoints(ctx context.Context, arg LockUserPointsParams) 
 	return i, err
 }
 
+const lockVirtualPetForInteraction = `-- name: LockVirtualPetForInteraction :one
+SELECT id, user_id, fragment_id, equipped_product_id, pet_name, pet_species, coral_type, growth_stage, health_percent, level, experience_points, is_primary, last_interacted_at, adopted_at, created_at FROM virtual_pets
+WHERE id = $1 AND user_id = $2
+FOR UPDATE
+`
+
+type LockVirtualPetForInteractionParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+// Row-locks the pet so concurrent interact calls are serialised and the
+// cooldown check cannot be raced.
+func (q *Queries) LockVirtualPetForInteraction(ctx context.Context, arg LockVirtualPetForInteractionParams) (VirtualPets, error) {
+	row := q.db.QueryRow(ctx, lockVirtualPetForInteraction, arg.ID, arg.UserID)
+	var i VirtualPets
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.FragmentID,
+		&i.EquippedProductID,
+		&i.PetName,
+		&i.PetSpecies,
+		&i.CoralType,
+		&i.GrowthStage,
+		&i.HealthPercent,
+		&i.Level,
+		&i.ExperiencePoints,
+		&i.IsPrimary,
+		&i.LastInteractedAt,
+		&i.AdoptedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const reviewMissionSubmission = `-- name: ReviewMissionSubmission :one
 UPDATE user_mission_submissions
 SET status = $2,

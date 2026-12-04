@@ -253,13 +253,78 @@ func (s *Service) AdoptPet(ctx context.Context, in AdoptPetInput) (*store.Virtua
 	return &createdPet, nil
 }
 
+// PetInteractionCooldown is how long a pet rests after an interaction before
+// the next one is accepted. It stops clients from farming XP by spamming.
+const PetInteractionCooldown = 5 * time.Second
+
+// Pet interaction types accepted by InteractWithPet.
+const (
+	PetInteractionFeed  = "feed"
+	PetInteractionClean = "clean"
+	PetInteractionPlay  = "play"
+)
+
+// ErrInvalidInteractionType indicates an interaction_type outside feed, clean, play.
+var ErrInvalidInteractionType = errors.New("interaction_type must be one of feed, clean, play")
+
+// PetRestingError is returned when the pet was interacted with less than
+// PetInteractionCooldown ago. RetryAfter is the time left before it may be
+// interacted with again.
+type PetRestingError struct {
+	RetryAfter time.Duration
+}
+
+func (e *PetRestingError) Error() string {
+	return fmt.Sprintf("pet is resting, try again in %s", e.RetryAfter.Round(time.Millisecond))
+}
+
+// NormalizePetInteractionType maps a client interaction_type to feed, clean or
+// play. A missing value and the legacy "pet" both mean play, so older app
+// builds keep working.
+func NormalizePetInteractionType(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "pet", PetInteractionPlay:
+		return PetInteractionPlay, nil
+	case PetInteractionFeed:
+		return PetInteractionFeed, nil
+	case PetInteractionClean:
+		return PetInteractionClean, nil
+	default:
+		return "", ErrInvalidInteractionType
+	}
+}
+
+// petRestRemaining returns how long the pet still has to rest, or 0 if it can
+// be interacted with now.
+func petRestRemaining(lastInteractedAt pgtype.Timestamptz, now time.Time) time.Duration {
+	if !lastInteractedAt.Valid {
+		return 0
+	}
+	elapsed := now.Sub(lastInteractedAt.Time)
+	if elapsed >= PetInteractionCooldown {
+		return 0
+	}
+	remaining := PetInteractionCooldown - elapsed
+	if remaining > PetInteractionCooldown {
+		// last_interacted_at is in the future (clock skew): never ask for more than one cooldown.
+		remaining = PetInteractionCooldown
+	}
+	return remaining
+}
+
 // InteractWithPet increases pet health and grants small companion interaction XP.
-func (s *Service) InteractWithPet(ctx context.Context, userID, petID uuid.UUID) (*store.VirtualPets, error) {
+// interactionType must be feed, clean or play (see NormalizePetInteractionType).
+// It returns *PetRestingError when called again within PetInteractionCooldown.
+func (s *Service) InteractWithPet(ctx context.Context, userID, petID uuid.UUID, interactionType string) (*store.VirtualPets, error) {
+	if _, err := NormalizePetInteractionType(interactionType); err != nil {
+		return nil, err
+	}
+
 	var updatedPet store.VirtualPets
 	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		txStore := store.New(tx)
 
-		pet, err := txStore.GetVirtualPetByID(ctx, store.GetVirtualPetByIDParams{
+		pet, err := txStore.LockVirtualPetForInteraction(ctx, store.LockVirtualPetForInteractionParams{
 			ID:     petID,
 			UserID: userID,
 		})
@@ -268,6 +333,11 @@ func (s *Service) InteractWithPet(ctx context.Context, userID, petID uuid.UUID) 
 				return ErrPetNotFound
 			}
 			return fmt.Errorf("failed to find pet for interaction: %w", err)
+		}
+
+		now := time.Now().UTC()
+		if remaining := petRestRemaining(pet.LastInteractedAt, now); remaining > 0 {
+			return &PetRestingError{RetryAfter: remaining}
 		}
 
 		// Calculate XP boost if active
@@ -302,7 +372,7 @@ func (s *Service) InteractWithPet(ctx context.Context, userID, petID uuid.UUID) 
 			ExperiencePoints: newXp,
 			Level:            newLevel,
 			GrowthStage:      newStage,
-			LastInteractedAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+			LastInteractedAt: pgtype.Timestamptz{Time: now, Valid: true},
 		})
 		if err != nil {
 			return fmt.Errorf("failed to update pet after interaction: %w", err)
@@ -796,19 +866,19 @@ func max(a, b int32) int32 {
 
 // CreateMissionInput defines parameters to create an eco-mission.
 type CreateMissionInput struct {
-	SponsorCompanyID   *uuid.UUID
-	Title              string
-	Description        string
-	Instructions       string
-	Category           string
-	Difficulty         string
-	ImageURL           string
-	PointsReward       int64
-	XPReward           int64
-	RequiresCamera     bool
-	CVTargetLabel      string
-	CVMinConfidence    decimal.Decimal
-	IsDaily            bool
+	SponsorCompanyID *uuid.UUID
+	Title            string
+	Description      string
+	Instructions     string
+	Category         string
+	Difficulty       string
+	ImageURL         string
+	PointsReward     int64
+	XPReward         int64
+	RequiresCamera   bool
+	CVTargetLabel    string
+	CVMinConfidence  decimal.Decimal
+	IsDaily          bool
 }
 
 // CreateMission creates a new eco-mission.

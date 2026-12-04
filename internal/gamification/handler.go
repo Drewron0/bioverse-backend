@@ -3,6 +3,9 @@ package gamification
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -318,13 +321,38 @@ func (h *Handler) interactPet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pet, err := h.service.InteractWithPet(r.Context(), userID, petID)
+	// The body is optional: old clients send nothing and get "play".
+	var req struct {
+		InteractionType string `json:"interaction_type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	interactionType, err := NormalizePetInteractionType(req.InteractionType)
 	if err != nil {
-		if errors.Is(err, ErrPetNotFound) {
+		httperr.BadRequest(w, r, "interaction_type must be one of feed, clean, play", map[string]string{
+			"interaction_type": "must be one of feed, clean, play",
+		})
+		return
+	}
+
+	pet, err := h.service.InteractWithPet(r.Context(), userID, petID, interactionType)
+	if err != nil {
+		var resting *PetRestingError
+		switch {
+		case errors.As(err, &resting):
+			retryAfter := int(math.Ceil(resting.RetryAfter.Seconds()))
+			if retryAfter < 1 {
+				retryAfter = 1
+			}
+			httperr.TooManyRequestsWithCode(w, r, retryAfter, "PET_RESTING",
+				fmt.Sprintf("Your pet is resting. Try again in %d seconds.", retryAfter))
+		case errors.Is(err, ErrPetNotFound):
 			httperr.NotFound(w, r, "Virtual pet not found")
-			return
+		default:
+			httperr.InternalServerError(w, r)
 		}
-		httperr.InternalServerError(w, r)
 		return
 	}
 
@@ -878,13 +906,13 @@ func (h *Handler) getStreak(w http.ResponseWriter, r *http.Request) {
 }
 
 type leaderboardEntryResponse struct {
-	Rank              int64   `json:"rank"`
+	Rank              int64     `json:"rank"`
 	UserID            uuid.UUID `json:"user_id"`
-	DisplayName       string  `json:"display_name"`
-	AvatarURL         *string `json:"avatar_url"`
-	TotalDonationsUSD string  `json:"total_donations_usd"`
-	TotalUnitsAdopted int64   `json:"total_units_adopted"`
-	IsAnonymous       bool    `json:"is_anonymous"`
+	DisplayName       string    `json:"display_name"`
+	AvatarURL         *string   `json:"avatar_url"`
+	TotalDonationsUSD string    `json:"total_donations_usd"`
+	TotalUnitsAdopted int64     `json:"total_units_adopted"`
+	IsAnonymous       bool      `json:"is_anonymous"`
 }
 
 func (h *Handler) getLeaderboard(w http.ResponseWriter, r *http.Request) {
