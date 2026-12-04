@@ -90,7 +90,7 @@ DB_PORT=5434
     },
     {
       "name": "anonymous",
-      "actions": ["Read:bioverse-media/content_assets", "Read:bioverse-media/field_evidence"]
+      "actions": ["Read:bioverse-media/content_assets/*", "Read:bioverse-media/field_evidence/*"]
     }
   ]
 }
@@ -99,6 +99,8 @@ DB_PORT=5434
 The `anonymous` identity makes admin uploads (project images in
 `content_assets/`, milestone photos in `field_evidence/`) publicly readable,
 which is what the apps expect. Avatars and mission proofs stay private.
+Keep the trailing `/*`: without it SeaweedFS answers 403 to anonymous reads.
+Restart the container (`docker restart bioverse-s3`) after editing `s3.json`.
 
 ### Postgres (docker compose, only the `postgres` service)
 
