@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -49,12 +50,19 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMiddleware, adminMiddleware f
 	r.Group(func(adminRouter chi.Router) {
 		adminRouter.Use(adminMiddleware)
 
+		// Every back-office role may read the full project list (finance and
+		// support need it for reports and donor questions); only operations
+		// may change projects.
+		adminRouter.Group(func(read chi.Router) {
+			read.Use(identity.RequireAdminRole("super_admin", "operations", "finance", "support", "content"))
+			read.Get("/v1/admin/conservation/projects", h.handleAdminListProjects)
+		})
+
 		adminRouter.Group(func(ops chi.Router) {
 			ops.Use(identity.RequireAdminRole("super_admin", "operations"))
 			ops.Post("/v1/admin/conservation/zones", h.handleAdminCreateZone)
 			ops.Get("/v1/admin/conservation/zones", h.handleAdminListZones)
 			ops.Put("/v1/admin/conservation/zones/{id}", h.handleAdminUpdateZone)
-			ops.Get("/v1/admin/conservation/projects", h.handleAdminListProjects)
 			ops.Post("/v1/admin/conservation/projects", h.handleAdminCreateProject)
 			ops.Put("/v1/admin/conservation/projects/{id}", h.handleAdminUpdateProject)
 			ops.Get("/v1/admin/conservation/projects/{id}/fragments", h.handleAdminListProjectUnits)
@@ -234,6 +242,10 @@ func (h *Handler) handleGetProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, err := h.service.GetProject(r.Context(), projectID)
+	if err == nil && p.Status == store.ProjectStatusDraft {
+		// Drafts are unpublished: don't leak them to anyone holding the ID.
+		err = ErrProjectNotFound
+	}
 	if err != nil {
 		if errors.Is(err, ErrProjectNotFound) {
 			httperr.NotFound(w, r, "Conservation project not found.")
@@ -935,6 +947,8 @@ type updateProjectRequest struct {
 	PhysicalHealthStatus store.EnvironmentalHealthStatus `json:"physical_health_status"`
 	PricePerUnitMoney    decimal.Decimal                 `json:"price_per_unit_money"`
 	PricePerUnitPoints   int64                           `json:"price_per_unit_points"`
+	// ImageURL replaces the cover image when set; omit or "" to keep it.
+	ImageURL string `json:"image_url,omitempty"`
 }
 
 func (h *Handler) handleAdminUpdateProject(w http.ResponseWriter, r *http.Request) {
@@ -951,7 +965,19 @@ func (h *Handler) handleAdminUpdateProject(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	p, err := h.service.UpdateProject(r.Context(), pID, req.Title, req.Description, req.Objectives, req.Status, req.PhysicalHealthStatus, req.PricePerUnitMoney, req.PricePerUnitPoints)
+	req.ImageURL = strings.TrimSpace(req.ImageURL)
+	if req.ImageURL != "" {
+		if u, err := url.Parse(req.ImageURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			httperr.UnprocessableEntity(w, r, "image_url must be an http(s) URL", map[string]string{"image_url": "must be an http(s) URL"})
+			return
+		}
+	}
+
+	p, err := h.service.UpdateProject(r.Context(), pID, req.Title, req.Description, req.Objectives, req.Status, req.PhysicalHealthStatus, req.PricePerUnitMoney, req.PricePerUnitPoints, req.ImageURL)
+	if errors.Is(err, ErrProjectNotFound) {
+		httperr.NotFound(w, r, "Conservation project not found.")
+		return
+	}
 	if err != nil {
 		httperr.InternalServerError(w, r)
 		return
