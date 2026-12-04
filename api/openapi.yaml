@@ -696,7 +696,7 @@ paths:
       tags:
         - Conservation
       summary: Get restoration project detail
-      description: Retrieves detailed project specs including target units, funded units, and spider frames.
+      description: Retrieves detailed project specs including target units, funded units, and spider frames. Draft projects return 404 like unknown ids.
       operationId: getConservationProjectById
       security: []
       parameters:
@@ -1817,7 +1817,7 @@ paths:
       tags:
         - Admin Auth
       summary: Admin console login with MFA (TOTP)
-      description: "Authenticates platform administrators with password and optional TOTP second factor. Returns 401 Unauthorized with code: MFA_REQUIRED when totp_code is missing or invalid."
+      description: "Authenticates platform administrators with password and optional TOTP second factor. Returns 401 Unauthorized with code: MFA_REQUIRED when totp_code is missing or invalid. A locked account returns 401 with code ACCOUNT_LOCKED, a `locked_until` timestamp (RFC 3339) in the problem body, and a Retry-After header in seconds."
       operationId: adminLogin
       security: []
       requestBody:
@@ -2890,7 +2890,9 @@ paths:
       description: >-
         Same shape and cursor paging as GET /v1/app/conservation/projects, but
         includes drafts and closed projects (draft, fully_funded, planting,
-        monitoring, completed, cancelled). Roles super_admin, operations.
+        monitoring, completed, cancelled). Readable by every admin role
+        (super_admin, operations, finance, support, content); only
+        super_admin and operations may create or update projects.
       operationId: adminListProjects
       security:
         - AdminBearerAuth: []
@@ -2967,7 +2969,11 @@ paths:
       tags:
         - Admin Conservation
       summary: Update conservation project
-      description: Updates status, physical health, pricing, or details of a project.
+      description: >-
+        Updates status, physical health, pricing, details, or the cover image
+        of a project. Send every editable field; `image_url` may be omitted or
+        empty to keep the current image. 404 when the project does not exist,
+        422 when image_url is not an http(s) URL.
       operationId: adminUpdateProject
       security:
         - AdminBearerAuth: []
@@ -6704,6 +6710,10 @@ components:
           type: number
         price_per_unit_points:
           type: integer
+        image_url:
+          type: string
+          format: uri
+          description: New cover image (e.g. the presign public_url). Omit or "" to keep the current one.
 
     CreateSpiderFrameRequest:
       type: object
