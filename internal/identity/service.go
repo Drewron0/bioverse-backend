@@ -907,7 +907,7 @@ func (s *Service) AdminLogin(ctx context.Context, email, password, totpCode stri
 	}
 
 	if admin.LockedUntil.Valid && time.Now().UTC().Before(admin.LockedUntil.Time) {
-		return nil, ErrAccountLocked
+		return nil, &AccountLockedError{Until: admin.LockedUntil.Time.UTC()}
 	}
 
 	if err := crypto.VerifyPassword(password, admin.PasswordHash); err != nil {
@@ -1055,9 +1055,9 @@ func (s *Service) AdminLogout(ctx context.Context, rawRefreshToken string) error
 
 // AdminMFASetupResult contains the generated TOTP configuration for enrollment.
 type AdminMFASetupResult struct {
-	Secret     string `json:"secret"`
-	QRCodeURI  string `json:"qr_code_uri"`
-	Account    string `json:"account"`
+	Secret    string `json:"secret"`
+	QRCodeURI string `json:"qr_code_uri"`
+	Account   string `json:"account"`
 }
 
 // AdminSetupMFA generates a new TOTP secret for an administrator and stores it encrypted.
@@ -1300,3 +1300,14 @@ func (s *Service) MarkNotificationRead(ctx context.Context, userID, notification
 func (s *Service) MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error {
 	return s.store.MarkAllNotificationsAsRead(ctx, userID)
 }
+
+// AccountLockedError is ErrAccountLocked plus when the lock ends, so the admin
+// web can say when to try again.
+type AccountLockedError struct {
+	Until time.Time
+}
+
+func (e *AccountLockedError) Error() string { return ErrAccountLocked.Error() }
+
+// Is lets errors.Is(err, ErrAccountLocked) keep working.
+func (e *AccountLockedError) Is(target error) bool { return target == ErrAccountLocked }

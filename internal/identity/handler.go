@@ -3,6 +3,7 @@ package identity
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -490,6 +491,11 @@ func (h *Handler) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 			httperr.UnauthorizedWithCode(w, r, "MFA_REQUIRED", "Two-factor authentication TOTP code is required.")
 			return
 		}
+		var locked *AccountLockedError
+		if errors.As(err, &locked) {
+			writeAccountLocked(w, r, locked.Until)
+			return
+		}
 		if errors.Is(err, ErrAccountLocked) {
 			httperr.UnauthorizedWithCode(w, r, "ACCOUNT_LOCKED", "Admin account is temporarily locked due to repeated failed logins. Please try again after 15 minutes.")
 			return
@@ -713,4 +719,30 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+// writeAccountLocked is the ACCOUNT_LOCKED problem plus `locked_until` and a
+// Retry-After header, so clients can show when the admin may try again.
+func writeAccountLocked(w http.ResponseWriter, r *http.Request, until time.Time) {
+	secs := int(math.Ceil(time.Until(until).Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(struct {
+		httperr.ProblemDetails
+		LockedUntil time.Time `json:"locked_until"`
+	}{
+		ProblemDetails: httperr.ProblemDetails{
+			Type:     "about:blank",
+			Title:    "Unauthorized",
+			Status:   http.StatusUnauthorized,
+			Detail:   "Admin account is temporarily locked after repeated failed logins. Try again after " + until.Format(time.RFC3339) + ".",
+			Instance: r.URL.Path,
+			Code:     "ACCOUNT_LOCKED",
+		},
+		LockedUntil: until,
+	})
 }
