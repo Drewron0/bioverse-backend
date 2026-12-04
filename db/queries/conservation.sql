@@ -229,7 +229,8 @@ INSERT INTO conservation_projects (
 UPDATE conservation_projects
 SET title = $2, description = $3, objectives = $4,
     status = $5, physical_health_status = $6,
-    price_per_unit_money = $7, price_per_unit_points = $8
+    price_per_unit_money = $7, price_per_unit_points = $8,
+    image_url = COALESCE(NULLIF(sqlc.narg(image_url)::text, ''), image_url)
 WHERE id = $1
 RETURNING *;
 

@@ -308,8 +308,11 @@ func (s *Service) CreateProject(ctx context.Context, in CreateProjectInput) (*st
 }
 
 // UpdateProject updates mutable fields of a project.
-func (s *Service) UpdateProject(ctx context.Context, id uuid.UUID, title, description, objectives string, status store.ProjectStatus, health store.EnvironmentalHealthStatus, priceMoney decimal.Decimal, pricePoints int64) (*store.ConservationProjects, error) {
+// UpdateProject updates a project's editable fields. An empty imageURL keeps
+// the current image.
+func (s *Service) UpdateProject(ctx context.Context, id uuid.UUID, title, description, objectives string, status store.ProjectStatus, health store.EnvironmentalHealthStatus, priceMoney decimal.Decimal, pricePoints int64, imageURL string) (*store.ConservationProjects, error) {
 	p, err := s.store.UpdateConservationProject(ctx, store.UpdateConservationProjectParams{
+		ImageUrl:             pgtype.Text{String: imageURL, Valid: imageURL != ""},
 		ID:                   id,
 		Title:                title,
 		Description:          description,
@@ -319,6 +322,9 @@ func (s *Service) UpdateProject(ctx context.Context, id uuid.UUID, title, descri
 		PricePerUnitMoney:    decimalutil.ToNumeric(priceMoney),
 		PricePerUnitPoints:   pricePoints,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrProjectNotFound
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to update conservation project: %w", err)
 	}

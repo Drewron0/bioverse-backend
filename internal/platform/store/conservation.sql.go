@@ -1232,7 +1232,8 @@ const updateConservationProject = `-- name: UpdateConservationProject :one
 UPDATE conservation_projects
 SET title = $2, description = $3, objectives = $4,
     status = $5, physical_health_status = $6,
-    price_per_unit_money = $7, price_per_unit_points = $8
+    price_per_unit_money = $7, price_per_unit_points = $8,
+    image_url = COALESCE(NULLIF($9::text, ''), image_url)
 WHERE id = $1
 RETURNING id, zone_id, title, description, objectives, category, species_or_type_name, image_url, status, physical_health_status, is_underfunded_adjusted, original_target_amount, original_target_units, adjusted_at, unit_name, currency_code, price_per_unit_money, price_per_unit_points, target_amount, target_units, funded_units_count, planted_units_count, surviving_units_count, replant_reserve_pct, donation_start_date, donation_end_date, estimated_planting_date, created_at
 `
@@ -1246,6 +1247,7 @@ type UpdateConservationProjectParams struct {
 	PhysicalHealthStatus EnvironmentalHealthStatus `json:"physical_health_status"`
 	PricePerUnitMoney    pgtype.Numeric            `json:"price_per_unit_money"`
 	PricePerUnitPoints   int64                     `json:"price_per_unit_points"`
+	ImageUrl             pgtype.Text               `json:"image_url"`
 }
 
 func (q *Queries) UpdateConservationProject(ctx context.Context, arg UpdateConservationProjectParams) (ConservationProjects, error) {
@@ -1258,6 +1260,7 @@ func (q *Queries) UpdateConservationProject(ctx context.Context, arg UpdateConse
 		arg.PhysicalHealthStatus,
 		arg.PricePerUnitMoney,
 		arg.PricePerUnitPoints,
+		arg.ImageUrl,
 	)
 	var i ConservationProjects
 	err := row.Scan(
