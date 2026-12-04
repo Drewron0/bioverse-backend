@@ -29,3 +29,14 @@ func TestMockXenditClient(t *testing.T) {
 		t.Errorf("expected non-empty QRIS payload")
 	}
 }
+
+func TestPlaceholderKeyUsesMockInvoice(t *testing.T) {
+	c := payment.NewXenditClient("xnd_development_placeholder", nil)
+	inv, err := c.CreateInvoice(context.Background(), "ext-1", decimal.NewFromInt(10000), "test", "")
+	if err != nil {
+		t.Fatalf("placeholder key should use the mock invoice, got error: %v", err)
+	}
+	if inv.QRISPayload == "" || inv.VANumber == "" {
+		t.Fatalf("mock invoice must include QRIS and VA details, got %+v", inv)
+	}
+}

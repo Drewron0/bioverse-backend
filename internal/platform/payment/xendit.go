@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -41,6 +42,12 @@ type XenditClient struct {
 func NewXenditClient(secretKey string, logger *slog.Logger) *XenditClient {
 	if logger == nil {
 		logger = slog.Default()
+	}
+	// The ".env.example" value is not a real key: treat it like no key so
+	// local checkouts use the mock invoice instead of failing with HTTP 401.
+	// (Production config already refuses to start with a placeholder.)
+	if strings.HasSuffix(secretKey, "_placeholder") {
+		secretKey = ""
 	}
 	return &XenditClient{
 		secretKey:  secretKey,
