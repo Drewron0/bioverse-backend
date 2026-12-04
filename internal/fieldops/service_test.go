@@ -70,12 +70,15 @@ func TestFieldOpsEndToEnd(t *testing.T) {
 		t.Errorf("expected NIK to be encrypted in database")
 	}
 
+	// Only delete media this test created: other tests (and real seed data)
+	// keep milestone photos on the same seeded project.
+	var createdMediaIDs []uuid.UUID
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM operator_payouts WHERE operator_id = $1", op.ID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM operator_work_logs WHERE operator_id = $1", op.ID)
-		_, _ = pool.Exec(cleanupCtx, "DELETE FROM media_evidences WHERE project_id = $1", projectID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM media_evidences WHERE id = ANY($1)", createdMediaIDs)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM field_operators WHERE id = $1", op.ID)
 	})
 
@@ -137,6 +140,7 @@ func TestFieldOpsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to record valid milestone 1: %v", err)
 	}
+	createdMediaIDs = append(createdMediaIDs, media.ID)
 	if !media.MilestoneMonth.Valid || media.MilestoneMonth.Int32 != 1 {
 		t.Errorf("expected milestone month 1, got %v", media.MilestoneMonth)
 	}
