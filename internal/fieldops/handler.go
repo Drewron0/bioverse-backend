@@ -41,6 +41,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, adminMiddleware func(http.Handler
 			ops.Post("/v1/admin/fieldops/media", h.handleRecordMedia)
 			ops.Post("/v1/admin/fieldops/telemetry", h.handleRecordTelemetry)
 			ops.Get("/v1/admin/fieldops/telemetry", h.handleListTelemetry)
+			ops.Post("/v1/admin/fieldops/community-groups", h.handleCreateCommunityGroup)
+			ops.Get("/v1/admin/fieldops/community-groups", h.handleListCommunityGroups)
+			ops.Post("/v1/admin/fieldops/surveys", h.handleRecordSurvey)
+			ops.Get("/v1/admin/fieldops/surveys", h.handleListSurveys)
 		})
 
 		// Financial payout routes: super_admin, finance

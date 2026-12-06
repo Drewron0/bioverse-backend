@@ -12,6 +12,122 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const anonymiseDeletedUsers = `-- name: AnonymiseDeletedUsers :execrows
+UPDATE users
+SET full_name = 'Deleted User',
+    email = 'deleted-' || id::text || '@anonymised.bioverse.invalid',
+    password_hash = NULL,
+    google_id = NULL,
+    phone_number = NULL,
+    date_of_birth = NULL,
+    avatar_url = NULL
+WHERE deleted_at IS NOT NULL
+  AND deleted_at < NOW() - INTERVAL '30 days'
+  AND email NOT LIKE '%@anonymised.bioverse.invalid'
+`
+
+func (q *Queries) AnonymiseDeletedUsers(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, anonymiseDeletedUsers)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cleanupExpiredAdminTokens = `-- name: CleanupExpiredAdminTokens :execrows
+DELETE FROM admin_tokens
+WHERE expires_at < NOW() - INTERVAL '7 days'
+   OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '7 days')
+`
+
+func (q *Queries) CleanupExpiredAdminTokens(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, cleanupExpiredAdminTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cleanupExpiredUserTokens = `-- name: CleanupExpiredUserTokens :execrows
+DELETE FROM user_tokens
+WHERE expires_at < NOW() - INTERVAL '7 days'
+   OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '7 days')
+`
+
+func (q *Queries) CleanupExpiredUserTokens(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, cleanupExpiredUserTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const createAuditLog = `-- name: CreateAuditLog :one
+INSERT INTO audit_logs (
+    id, admin_id, user_id, operator_id, action, entity_type, entity_id, old_values, new_values, ip_address
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+) RETURNING id, admin_id, user_id, operator_id, action, entity_type, entity_id, old_values, new_values, ip_address, created_at
+`
+
+type CreateAuditLogParams struct {
+	ID         uuid.UUID   `json:"id"`
+	AdminID    pgtype.UUID `json:"admin_id"`
+	UserID     pgtype.UUID `json:"user_id"`
+	OperatorID pgtype.UUID `json:"operator_id"`
+	Action     string      `json:"action"`
+	EntityType string      `json:"entity_type"`
+	EntityID   pgtype.UUID `json:"entity_id"`
+	OldValues  []byte      `json:"old_values"`
+	NewValues  []byte      `json:"new_values"`
+	IpAddress  pgtype.Text `json:"ip_address"`
+}
+
+func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) (AuditLogs, error) {
+	row := q.db.QueryRow(ctx, createAuditLog,
+		arg.ID,
+		arg.AdminID,
+		arg.UserID,
+		arg.OperatorID,
+		arg.Action,
+		arg.EntityType,
+		arg.EntityID,
+		arg.OldValues,
+		arg.NewValues,
+		arg.IpAddress,
+	)
+	var i AuditLogs
+	err := row.Scan(
+		&i.ID,
+		&i.AdminID,
+		&i.UserID,
+		&i.OperatorID,
+		&i.Action,
+		&i.EntityType,
+		&i.EntityID,
+		&i.OldValues,
+		&i.NewValues,
+		&i.IpAddress,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const decayInactivePetHealth = `-- name: DecayInactivePetHealth :execrows
+UPDATE virtual_pets
+SET health_percent = GREATEST(0, health_percent - 5)
+WHERE health_percent > 0
+  AND (last_interacted_at IS NULL OR last_interacted_at < NOW() - INTERVAL '24 hours')
+`
+
+func (q *Queries) DecayInactivePetHealth(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, decayInactivePetHealth)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAppSetting = `-- name: GetAppSetting :one
 SELECT setting_key, setting_value, description, updated_at
 FROM app_settings
@@ -57,6 +173,58 @@ func (q *Queries) GetWebhookEventByProviderAndExternalID(ctx context.Context, ar
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAuditLogs = `-- name: ListAuditLogs :many
+SELECT id, admin_id, user_id, operator_id, action, entity_type, entity_id, old_values, new_values, ip_address, created_at FROM audit_logs
+WHERE ($3::varchar IS NULL OR entity_type = $3)
+  AND ($4::varchar IS NULL OR action = $4)
+ORDER BY created_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListAuditLogsParams struct {
+	Limit      int32       `json:"limit"`
+	Offset     int32       `json:"offset"`
+	EntityType pgtype.Text `json:"entity_type"`
+	Action     pgtype.Text `json:"action"`
+}
+
+func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLogs, error) {
+	rows, err := q.db.Query(ctx, listAuditLogs,
+		arg.Limit,
+		arg.Offset,
+		arg.EntityType,
+		arg.Action,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditLogs
+	for rows.Next() {
+		var i AuditLogs
+		if err := rows.Scan(
+			&i.ID,
+			&i.AdminID,
+			&i.UserID,
+			&i.OperatorID,
+			&i.Action,
+			&i.EntityType,
+			&i.EntityID,
+			&i.OldValues,
+			&i.NewValues,
+			&i.IpAddress,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordWebhookEvent = `-- name: RecordWebhookEvent :one

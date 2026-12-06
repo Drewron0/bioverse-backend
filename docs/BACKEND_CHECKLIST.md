@@ -56,7 +56,7 @@ Dokumen ini adalah daftar lengkap seluruh celah, utang teknis, sinkronisasi kont
 
 ## 2. Prioritas Tinggi / P1 (Sinkronisasi Kontrak OpenAPI & Fitur B2C Lanjutan)
 
-- [ ] **2.1. Sinkronkan `api/openapi.yaml` dengan Seluruh Route Aktual di Kode**
+- [x] **2.1. Sinkronkan `api/openapi.yaml` dengan Seluruh Route Aktual di Kode** *(Selesai di branch `feat/b2b-backend-complete`, tervalidasi `redocly lint` 0 error)*
   - *Celah yang ditemukan saat audit:*
     - `GET /v1/app/conservation/units/my`: Handler (`internal/conservation/handler.go`) mengembalikan `{"items": [...]}`, sedangkan `api/openapi.yaml` masih menulis `type: array`. Ubah spec ke wrapper object `{"items": [...]}` agar OpenAPI 100% sesuai wire response.
     - 13 route yang **sudah ada di kode** (`internal/b2b/handler.go` dan `internal/fieldops/handler.go`) tetapi **belum terdokumentasi di `api/openapi.yaml`**:
@@ -93,19 +93,19 @@ Dokumen ini adalah daftar lengkap seluruh celah, utang teknis, sinkronisasi kont
 
 ## 3. Prioritas Menengah / P2 (Kelengkapan Spec & Operasional B2B/Admin)
 
-- [ ] **3.1. Manajemen Siklus Hidup Fragmen & Pelaporan Insiden Lapangan (`project_incidents`)**
+- [x] **3.1. Manajemen Siklus Hidup Fragmen & Pelaporan Insiden Lapangan (`project_incidents`)** *(Endpoint `POST`/`GET /v1/admin/conservation/incidents` & `PATCH .../resolve` selesai di branch `feat/b2b-backend-complete`)*
   - *Referensi:* `docs/BACKEND_SPEC.md` Bagian 8.3 & 8.10 (`db/migrations/00006_conservation.sql` sudah memiliki tabel `project_incidents` dan status fragmen `planted`/`monitoring`/`deceased`/`relocated`).
   - *Tindakan:*
     1. Tambahkan endpoint admin untuk menandai fragmen sudah ditanam (assign ke `spider_frames` dengan counter `fragments_planted` dan `planted_units_count`) serta mengupdate `health_status`.
     2. Tambahkan endpoint admin untuk mencatat `project_incidents` (bleaching, disease, death), mengonsumsi replant reserve bila perlu, dan mengirim notifikasi ke pemilik unit terdampak.
 
-- [ ] **3.2. Kepatuhan UU PDP: Hapus Akun & Anonymisation Job**
+- [x] **3.2. Kepatuhan UU PDP: Hapus Akun & Anonymisation Job** *(`DELETE /v1/app/users/me` + worker `AnonymiseDeletedUsers` selesai di branch `feat/b2b-backend-complete`)*
   - *Referensi:* `docs/BACKEND_SPEC.md` Bagian 10 & 12 (tabel `users` sudah memiliki `deleted_at`).
   - *Tindakan:*
     1. Tambahkan endpoint `DELETE /v1/app/users/me` (soft-delete + cabut seluruh refresh token/FCM token).
     2. Tambahkan job worker `anonymise_deleted_users` untuk meng-anonimkan PII (nama, email, no HP, avatar) setelah masa tenggang berakhir.
 
-- [ ] **3.3. Worker Jobs Terjadwal Tambahan (`cmd/worker/main.go`)**
+- [x] **3.3. Worker Jobs Terjadwal Tambahan (`cmd/worker/main.go`)** *(`DecayPetHealth`, `CleanupExpiredTokens`, `AnonymiseDeletedUsers` aktif di `cmd/worker/main.go`)*
   - *Lokasi:* `cmd/worker/main.go` & `internal/worker/jobs.go` (saat ini hanya menjalankan `ProcessExpiredDonations` dan `ProcessDueSubscriptions`).
   - *Tindakan:* Tambahkan job idempoten untuk:
     1. `decay_pet_health` (penurunan health pet harian jika tidak dirawat).
@@ -113,14 +113,14 @@ Dokumen ini adalah daftar lengkap seluruh celah, utang teknis, sinkronisasi kont
     3. `refresh_exchange_rates` (pembaruan kurs USD -> IDR ke tabel `exchange_rates`).
     4. Async mission verification / notification outbox jika nanti memakai River queue penuh.
 
-- [ ] **3.4. Audit RBAC, B2B Portal Edge Cases, & Penyimpanan Arsip ESG ke S3**
+- [x] **3.4. Audit RBAC, B2B Portal Edge Cases, & Penyimpanan Arsip ESG ke S3** *(Multi-tenant RBAC 5 role + unit test `rbac_test.go`, SROI, PDF/CSV/ZIP generator, invoices, packages, contracts, plaque engraving, auditor sign-off selesai di branch `feat/b2b-backend-complete`)*
   - *Lokasi:* `internal/b2b/handler.go`, `internal/b2b/service.go`.
   - *Tindakan:*
     1. Verifikasi lengkap setiap endpoint portal `/v1/b2b/*` (dashboard SROI, visual proof, download media archive ZIP, metrics CSV, generate & download report PDF/CSV/ZIP, PR kit, service requests, settings, member invites) terhadap 5 role B2B (`corporate_admin`, `esg_manager`, `finance`, `external_auditor`, `viewer`).
     2. Pastikan `external_auditor` dan `viewer` tidak pernah bisa memicu mutasi (`POST`/`PATCH`) apa pun.
     3. Opsional: upload hasil generate report PDF/CSV ke bucket S3 agar kolom `chapter_pdf_url` dan `raw_dataset_csv_url` juga memiliki tautan presigned permanen.
 
-- [ ] **3.5. Endpoint Admin Audit Logs & Survey Records**
+- [x] **3.5. Endpoint Admin Audit Logs & Survey Records** *(`GET /v1/admin/audit-logs`, `POST`/`GET /v1/admin/fieldops/surveys`, `GET /v1/b2b/surveys`, & `community-groups` selesai di branch `feat/b2b-backend-complete`)*
   - *Referensi:* `docs/BACKEND_SPEC.md` Bagian 2 & 8.9 (tabel `audit_logs` dan `survey_records` sudah ada).
   - *Tindakan:* Tambahkan endpoint baca `GET /v1/admin/audit-logs` untuk kebutuhan back-office compliance serta endpoint input/baca `survey_records` bila dibutuhkan tim lapangan dan B2B.
 

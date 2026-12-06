@@ -37,6 +37,42 @@ func (q *Queries) ClaimSponsoredQuota(ctx context.Context, id uuid.UUID) (Sponso
 	return i, err
 }
 
+const completeFieldServiceRequest = `-- name: CompleteFieldServiceRequest :one
+UPDATE field_service_requests
+SET status = 'completed',
+    assigned_operator_id = COALESCE($2, assigned_operator_id),
+    result_media_url = COALESCE($3, result_media_url),
+    completed_at = NOW()
+WHERE id = $1
+RETURNING id, company_id, spider_frame_id, requested_by_member_id, assigned_operator_id, request_type, status, agreed_fee_idr, scheduled_date, completed_at, result_media_url, created_at
+`
+
+type CompleteFieldServiceRequestParams struct {
+	ID                 uuid.UUID   `json:"id"`
+	AssignedOperatorID pgtype.UUID `json:"assigned_operator_id"`
+	ResultMediaUrl     pgtype.Text `json:"result_media_url"`
+}
+
+func (q *Queries) CompleteFieldServiceRequest(ctx context.Context, arg CompleteFieldServiceRequestParams) (FieldServiceRequests, error) {
+	row := q.db.QueryRow(ctx, completeFieldServiceRequest, arg.ID, arg.AssignedOperatorID, arg.ResultMediaUrl)
+	var i FieldServiceRequests
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.SpiderFrameID,
+		&i.RequestedByMemberID,
+		&i.AssignedOperatorID,
+		&i.RequestType,
+		&i.Status,
+		&i.AgreedFeeIdr,
+		&i.ScheduledDate,
+		&i.CompletedAt,
+		&i.ResultMediaUrl,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createB2BContract = `-- name: CreateB2BContract :one
 INSERT INTO b2b_contracts (
     id, company_id, package_id, created_by_member_id, status,
@@ -86,6 +122,154 @@ func (q *Queries) CreateB2BContract(ctx context.Context, arg CreateB2BContractPa
 		&i.StartDate,
 		&i.EndDate,
 		&i.AutoRenew,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createB2BPackage = `-- name: CreateB2BPackage :one
+INSERT INTO b2b_packages (
+    id, sku_code, name, package_type, currency_code, price_amount,
+    spider_frames_count, coral_fragments_count, tree_seedlings_count,
+    includes_plaque, includes_dashboard, is_active
+) VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9,
+    $10, $11, $12
+) RETURNING id, sku_code, name, package_type, currency_code, price_amount, spider_frames_count, coral_fragments_count, tree_seedlings_count, includes_plaque, includes_dashboard, is_active, created_at
+`
+
+type CreateB2BPackageParams struct {
+	ID                  uuid.UUID      `json:"id"`
+	SkuCode             string         `json:"sku_code"`
+	Name                string         `json:"name"`
+	PackageType         B2bPackageType `json:"package_type"`
+	CurrencyCode        string         `json:"currency_code"`
+	PriceAmount         pgtype.Numeric `json:"price_amount"`
+	SpiderFramesCount   int32          `json:"spider_frames_count"`
+	CoralFragmentsCount int32          `json:"coral_fragments_count"`
+	TreeSeedlingsCount  int32          `json:"tree_seedlings_count"`
+	IncludesPlaque      bool           `json:"includes_plaque"`
+	IncludesDashboard   bool           `json:"includes_dashboard"`
+	IsActive            bool           `json:"is_active"`
+}
+
+func (q *Queries) CreateB2BPackage(ctx context.Context, arg CreateB2BPackageParams) (B2bPackages, error) {
+	row := q.db.QueryRow(ctx, createB2BPackage,
+		arg.ID,
+		arg.SkuCode,
+		arg.Name,
+		arg.PackageType,
+		arg.CurrencyCode,
+		arg.PriceAmount,
+		arg.SpiderFramesCount,
+		arg.CoralFragmentsCount,
+		arg.TreeSeedlingsCount,
+		arg.IncludesPlaque,
+		arg.IncludesDashboard,
+		arg.IsActive,
+	)
+	var i B2bPackages
+	err := row.Scan(
+		&i.ID,
+		&i.SkuCode,
+		&i.Name,
+		&i.PackageType,
+		&i.CurrencyCode,
+		&i.PriceAmount,
+		&i.SpiderFramesCount,
+		&i.CoralFragmentsCount,
+		&i.TreeSeedlingsCount,
+		&i.IncludesPlaque,
+		&i.IncludesDashboard,
+		&i.IsActive,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createB2BSponsorshipInvoice = `-- name: CreateB2BSponsorshipInvoice :one
+INSERT INTO b2b_sponsorship_invoices (
+    id, invoice_number, company_id, contract_id, created_by_member_id,
+    sponsored_frames_count, sponsored_fragments_count, currency_code,
+    total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot,
+    payment_method, payment_provider, status, external_gateway_ref,
+    invoice_pdf_url, payment_proof_url, due_date
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8,
+    $9, $10, $11, $12,
+    $13, $14, $15, $16,
+    $17, $18, $19
+) RETURNING id, invoice_number, company_id, contract_id, created_by_member_id, sponsored_frames_count, sponsored_fragments_count, currency_code, total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot, payment_method, payment_provider, status, external_gateway_ref, invoice_pdf_url, payment_proof_url, due_date, paid_at, created_at
+`
+
+type CreateB2BSponsorshipInvoiceParams struct {
+	ID                      uuid.UUID         `json:"id"`
+	InvoiceNumber           string            `json:"invoice_number"`
+	CompanyID               uuid.UUID         `json:"company_id"`
+	ContractID              uuid.UUID         `json:"contract_id"`
+	CreatedByMemberID       uuid.UUID         `json:"created_by_member_id"`
+	SponsoredFramesCount    int32             `json:"sponsored_frames_count"`
+	SponsoredFragmentsCount int32             `json:"sponsored_fragments_count"`
+	CurrencyCode            string            `json:"currency_code"`
+	TotalAmount             pgtype.Numeric    `json:"total_amount"`
+	SettlementCurrencyCode  string            `json:"settlement_currency_code"`
+	SettlementAmount        pgtype.Numeric    `json:"settlement_amount"`
+	FxRateSnapshot          pgtype.Numeric    `json:"fx_rate_snapshot"`
+	PaymentMethod           PaymentMethodType `json:"payment_method"`
+	PaymentProvider         string            `json:"payment_provider"`
+	Status                  PaymentStatus     `json:"status"`
+	ExternalGatewayRef      pgtype.Text       `json:"external_gateway_ref"`
+	InvoicePdfUrl           pgtype.Text       `json:"invoice_pdf_url"`
+	PaymentProofUrl         pgtype.Text       `json:"payment_proof_url"`
+	DueDate                 pgtype.Date       `json:"due_date"`
+}
+
+func (q *Queries) CreateB2BSponsorshipInvoice(ctx context.Context, arg CreateB2BSponsorshipInvoiceParams) (B2bSponsorshipInvoices, error) {
+	row := q.db.QueryRow(ctx, createB2BSponsorshipInvoice,
+		arg.ID,
+		arg.InvoiceNumber,
+		arg.CompanyID,
+		arg.ContractID,
+		arg.CreatedByMemberID,
+		arg.SponsoredFramesCount,
+		arg.SponsoredFragmentsCount,
+		arg.CurrencyCode,
+		arg.TotalAmount,
+		arg.SettlementCurrencyCode,
+		arg.SettlementAmount,
+		arg.FxRateSnapshot,
+		arg.PaymentMethod,
+		arg.PaymentProvider,
+		arg.Status,
+		arg.ExternalGatewayRef,
+		arg.InvoicePdfUrl,
+		arg.PaymentProofUrl,
+		arg.DueDate,
+	)
+	var i B2bSponsorshipInvoices
+	err := row.Scan(
+		&i.ID,
+		&i.InvoiceNumber,
+		&i.CompanyID,
+		&i.ContractID,
+		&i.CreatedByMemberID,
+		&i.SponsoredFramesCount,
+		&i.SponsoredFragmentsCount,
+		&i.CurrencyCode,
+		&i.TotalAmount,
+		&i.SettlementCurrencyCode,
+		&i.SettlementAmount,
+		&i.FxRateSnapshot,
+		&i.PaymentMethod,
+		&i.PaymentProvider,
+		&i.Status,
+		&i.ExternalGatewayRef,
+		&i.InvoicePdfUrl,
+		&i.PaymentProofUrl,
+		&i.DueDate,
+		&i.PaidAt,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -206,6 +390,48 @@ func (q *Queries) CreateCompanyMember(ctx context.Context, arg CreateCompanyMemb
 	return i, err
 }
 
+const createCorporatePRAsset = `-- name: CreateCorporatePRAsset :one
+INSERT INTO corporate_pr_assets (
+    id, company_id, spider_frame_id, asset_category, title, file_format, file_url
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+) RETURNING id, company_id, spider_frame_id, asset_category, title, file_format, file_url, created_at
+`
+
+type CreateCorporatePRAssetParams struct {
+	ID            uuid.UUID   `json:"id"`
+	CompanyID     uuid.UUID   `json:"company_id"`
+	SpiderFrameID pgtype.UUID `json:"spider_frame_id"`
+	AssetCategory string      `json:"asset_category"`
+	Title         string      `json:"title"`
+	FileFormat    string      `json:"file_format"`
+	FileUrl       string      `json:"file_url"`
+}
+
+func (q *Queries) CreateCorporatePRAsset(ctx context.Context, arg CreateCorporatePRAssetParams) (CorporatePrAssets, error) {
+	row := q.db.QueryRow(ctx, createCorporatePRAsset,
+		arg.ID,
+		arg.CompanyID,
+		arg.SpiderFrameID,
+		arg.AssetCategory,
+		arg.Title,
+		arg.FileFormat,
+		arg.FileUrl,
+	)
+	var i CorporatePrAssets
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.SpiderFrameID,
+		&i.AssetCategory,
+		&i.Title,
+		&i.FileFormat,
+		&i.FileUrl,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createESGAuditReport = `-- name: CreateESGAuditReport :one
 INSERT INTO esg_audit_reports (
     id, company_id, generated_by_member_id, title, fiscal_year, fiscal_quarter,
@@ -322,6 +548,56 @@ func (q *Queries) CreateESGBiodiversityMetric(ctx context.Context, arg CreateESG
 		&i.TargetValue,
 		&i.VariancePercentage,
 		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createFieldServiceRequest = `-- name: CreateFieldServiceRequest :one
+INSERT INTO field_service_requests (
+    id, company_id, spider_frame_id, requested_by_member_id,
+    request_type, status, agreed_fee_idr, scheduled_date
+) VALUES (
+    $1, $2, $3, $4,
+    $5, $6, $7, $8
+) RETURNING id, company_id, spider_frame_id, requested_by_member_id, assigned_operator_id, request_type, status, agreed_fee_idr, scheduled_date, completed_at, result_media_url, created_at
+`
+
+type CreateFieldServiceRequestParams struct {
+	ID                  uuid.UUID      `json:"id"`
+	CompanyID           uuid.UUID      `json:"company_id"`
+	SpiderFrameID       uuid.UUID      `json:"spider_frame_id"`
+	RequestedByMemberID uuid.UUID      `json:"requested_by_member_id"`
+	RequestType         RequestType    `json:"request_type"`
+	Status              RequestStatus  `json:"status"`
+	AgreedFeeIdr        pgtype.Numeric `json:"agreed_fee_idr"`
+	ScheduledDate       pgtype.Date    `json:"scheduled_date"`
+}
+
+func (q *Queries) CreateFieldServiceRequest(ctx context.Context, arg CreateFieldServiceRequestParams) (FieldServiceRequests, error) {
+	row := q.db.QueryRow(ctx, createFieldServiceRequest,
+		arg.ID,
+		arg.CompanyID,
+		arg.SpiderFrameID,
+		arg.RequestedByMemberID,
+		arg.RequestType,
+		arg.Status,
+		arg.AgreedFeeIdr,
+		arg.ScheduledDate,
+	)
+	var i FieldServiceRequests
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.SpiderFrameID,
+		&i.RequestedByMemberID,
+		&i.AssignedOperatorID,
+		&i.RequestType,
+		&i.Status,
+		&i.AgreedFeeIdr,
+		&i.ScheduledDate,
+		&i.CompletedAt,
+		&i.ResultMediaUrl,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -460,6 +736,78 @@ func (q *Queries) GetCompanyMemberByUserID(ctx context.Context, userID pgtype.UU
 	return i, err
 }
 
+const getCompanySROIAggregates = `-- name: GetCompanySROIAggregates :one
+SELECT
+    c.id AS company_id,
+    c.target_sroi_ratio,
+    c.baseline_survival_benchmark,
+    COALESCE((SELECT SUM(bc.contract_value) FROM b2b_contracts bc WHERE bc.company_id = c.id AND bc.status = 'active'), 0)::numeric AS total_investment_usd,
+    COALESCE((SELECT SUM(sf.fragments_planted) FROM spider_frames sf WHERE sf.company_id = c.id), 0)::int AS frames_fragments_planted,
+    COALESCE((SELECT COUNT(*) FROM spider_frames sf WHERE sf.company_id = c.id AND sf.is_active = true), 0)::int AS active_frames_count,
+    COALESCE((SELECT SUM(saq.used_quota) FROM sponsored_adoption_quotas saq WHERE saq.company_id = c.id), 0)::int AS used_sponsored_quota
+FROM companies c
+WHERE c.id = $1
+`
+
+type GetCompanySROIAggregatesRow struct {
+	CompanyID                 uuid.UUID      `json:"company_id"`
+	TargetSroiRatio           pgtype.Numeric `json:"target_sroi_ratio"`
+	BaselineSurvivalBenchmark pgtype.Numeric `json:"baseline_survival_benchmark"`
+	TotalInvestmentUsd        pgtype.Numeric `json:"total_investment_usd"`
+	FramesFragmentsPlanted    int32          `json:"frames_fragments_planted"`
+	ActiveFramesCount         int32          `json:"active_frames_count"`
+	UsedSponsoredQuota        int32          `json:"used_sponsored_quota"`
+}
+
+func (q *Queries) GetCompanySROIAggregates(ctx context.Context, id uuid.UUID) (GetCompanySROIAggregatesRow, error) {
+	row := q.db.QueryRow(ctx, getCompanySROIAggregates, id)
+	var i GetCompanySROIAggregatesRow
+	err := row.Scan(
+		&i.CompanyID,
+		&i.TargetSroiRatio,
+		&i.BaselineSurvivalBenchmark,
+		&i.TotalInvestmentUsd,
+		&i.FramesFragmentsPlanted,
+		&i.ActiveFramesCount,
+		&i.UsedSponsoredQuota,
+	)
+	return i, err
+}
+
+const getESGAuditReportByID = `-- name: GetESGAuditReportByID :one
+SELECT id, company_id, generated_by_member_id, title, fiscal_year, fiscal_quarter, reporting_period_label, pojk51_readiness_pct, gri_criteria_met, assurance_grade, chapter_pdf_url, raw_dataset_csv_url, visual_annex_zip_url, auditor_status, created_at FROM esg_audit_reports
+WHERE id = $1 AND company_id = $2
+LIMIT 1
+`
+
+type GetESGAuditReportByIDParams struct {
+	ID        uuid.UUID `json:"id"`
+	CompanyID uuid.UUID `json:"company_id"`
+}
+
+func (q *Queries) GetESGAuditReportByID(ctx context.Context, arg GetESGAuditReportByIDParams) (EsgAuditReports, error) {
+	row := q.db.QueryRow(ctx, getESGAuditReportByID, arg.ID, arg.CompanyID)
+	var i EsgAuditReports
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.GeneratedByMemberID,
+		&i.Title,
+		&i.FiscalYear,
+		&i.FiscalQuarter,
+		&i.ReportingPeriodLabel,
+		&i.Pojk51ReadinessPct,
+		&i.GriCriteriaMet,
+		&i.AssuranceGrade,
+		&i.ChapterPdfUrl,
+		&i.RawDatasetCsvUrl,
+		&i.VisualAnnexZipUrl,
+		&i.AuditorStatus,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getSponsoredAdoptionQuota = `-- name: GetSponsoredAdoptionQuota :one
 SELECT id, company_id, contract_id, project_id, mission_id, total_quota, used_quota, is_active, expires_at, created_at FROM sponsored_adoption_quotas
 WHERE id = $1
@@ -500,6 +848,24 @@ func (q *Queries) LinkCompanyMemberUserByEmail(ctx context.Context, arg LinkComp
 	return err
 }
 
+const linkSpiderFrameToCompanyInvoice = `-- name: LinkSpiderFrameToCompanyInvoice :exec
+UPDATE spider_frames
+SET company_id = $2,
+    sponsorship_invoice_id = $3
+WHERE id = $1 AND (company_id IS NULL OR company_id = $2)
+`
+
+type LinkSpiderFrameToCompanyInvoiceParams struct {
+	ID                   uuid.UUID   `json:"id"`
+	CompanyID            pgtype.UUID `json:"company_id"`
+	SponsorshipInvoiceID pgtype.UUID `json:"sponsorship_invoice_id"`
+}
+
+func (q *Queries) LinkSpiderFrameToCompanyInvoice(ctx context.Context, arg LinkSpiderFrameToCompanyInvoiceParams) error {
+	_, err := q.db.Exec(ctx, linkSpiderFrameToCompanyInvoice, arg.ID, arg.CompanyID, arg.SponsorshipInvoiceID)
+	return err
+}
+
 const listActiveB2BPackages = `-- name: ListActiveB2BPackages :many
 SELECT id, sku_code, name, package_type, currency_code, price_amount, spider_frames_count, coral_fragments_count, tree_seedlings_count, includes_plaque, includes_dashboard, is_active, created_at FROM b2b_packages
 WHERE is_active = true
@@ -528,6 +894,93 @@ func (q *Queries) ListActiveB2BPackages(ctx context.Context) ([]B2bPackages, err
 			&i.IncludesPlaque,
 			&i.IncludesDashboard,
 			&i.IsActive,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllESGMetricsByCompany = `-- name: ListAllESGMetricsByCompany :many
+SELECT id, company_id, fiscal_year, fiscal_quarter, indicator_name, unit, baseline_value, current_value, target_value, variance_percentage, status, created_at FROM esg_biodiversity_metrics
+WHERE company_id = $1
+ORDER BY fiscal_year DESC, fiscal_quarter DESC, indicator_name ASC
+`
+
+func (q *Queries) ListAllESGMetricsByCompany(ctx context.Context, companyID uuid.UUID) ([]EsgBiodiversityMetrics, error) {
+	rows, err := q.db.Query(ctx, listAllESGMetricsByCompany, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EsgBiodiversityMetrics
+	for rows.Next() {
+		var i EsgBiodiversityMetrics
+		if err := rows.Scan(
+			&i.ID,
+			&i.CompanyID,
+			&i.FiscalYear,
+			&i.FiscalQuarter,
+			&i.IndicatorName,
+			&i.Unit,
+			&i.BaselineValue,
+			&i.CurrentValue,
+			&i.TargetValue,
+			&i.VariancePercentage,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listB2BSponsorshipInvoicesByCompany = `-- name: ListB2BSponsorshipInvoicesByCompany :many
+SELECT id, invoice_number, company_id, contract_id, created_by_member_id, sponsored_frames_count, sponsored_fragments_count, currency_code, total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot, payment_method, payment_provider, status, external_gateway_ref, invoice_pdf_url, payment_proof_url, due_date, paid_at, created_at FROM b2b_sponsorship_invoices
+WHERE company_id = $1
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListB2BSponsorshipInvoicesByCompany(ctx context.Context, companyID uuid.UUID) ([]B2bSponsorshipInvoices, error) {
+	rows, err := q.db.Query(ctx, listB2BSponsorshipInvoicesByCompany, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []B2bSponsorshipInvoices
+	for rows.Next() {
+		var i B2bSponsorshipInvoices
+		if err := rows.Scan(
+			&i.ID,
+			&i.InvoiceNumber,
+			&i.CompanyID,
+			&i.ContractID,
+			&i.CreatedByMemberID,
+			&i.SponsoredFramesCount,
+			&i.SponsoredFragmentsCount,
+			&i.CurrencyCode,
+			&i.TotalAmount,
+			&i.SettlementCurrencyCode,
+			&i.SettlementAmount,
+			&i.FxRateSnapshot,
+			&i.PaymentMethod,
+			&i.PaymentProvider,
+			&i.Status,
+			&i.ExternalGatewayRef,
+			&i.InvoicePdfUrl,
+			&i.PaymentProofUrl,
+			&i.DueDate,
+			&i.PaidAt,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -682,6 +1135,41 @@ func (q *Queries) ListContractsByCompanyID(ctx context.Context, companyID uuid.U
 	return items, nil
 }
 
+const listCorporatePRAssetsByCompanyID = `-- name: ListCorporatePRAssetsByCompanyID :many
+SELECT id, company_id, spider_frame_id, asset_category, title, file_format, file_url, created_at FROM corporate_pr_assets
+WHERE company_id = $1
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListCorporatePRAssetsByCompanyID(ctx context.Context, companyID uuid.UUID) ([]CorporatePrAssets, error) {
+	rows, err := q.db.Query(ctx, listCorporatePRAssetsByCompanyID, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CorporatePrAssets
+	for rows.Next() {
+		var i CorporatePrAssets
+		if err := rows.Scan(
+			&i.ID,
+			&i.CompanyID,
+			&i.SpiderFrameID,
+			&i.AssetCategory,
+			&i.Title,
+			&i.FileFormat,
+			&i.FileUrl,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listESGAuditReportsByCompany = `-- name: ListESGAuditReportsByCompany :many
 SELECT id, company_id, generated_by_member_id, title, fiscal_year, fiscal_quarter, reporting_period_label, pojk51_readiness_pct, gri_criteria_met, assurance_grade, chapter_pdf_url, raw_dataset_csv_url, visual_annex_zip_url, auditor_status, created_at FROM esg_audit_reports
 WHERE company_id = $1
@@ -766,4 +1254,410 @@ func (q *Queries) ListESGMetricsByCompany(ctx context.Context, arg ListESGMetric
 		return nil, err
 	}
 	return items, nil
+}
+
+const listFieldServiceRequestsByCompanyID = `-- name: ListFieldServiceRequestsByCompanyID :many
+SELECT id, company_id, spider_frame_id, requested_by_member_id, assigned_operator_id, request_type, status, agreed_fee_idr, scheduled_date, completed_at, result_media_url, created_at FROM field_service_requests
+WHERE company_id = $1
+ORDER BY created_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListFieldServiceRequestsByCompanyIDParams struct {
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+func (q *Queries) ListFieldServiceRequestsByCompanyID(ctx context.Context, arg ListFieldServiceRequestsByCompanyIDParams) ([]FieldServiceRequests, error) {
+	rows, err := q.db.Query(ctx, listFieldServiceRequestsByCompanyID, arg.CompanyID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldServiceRequests
+	for rows.Next() {
+		var i FieldServiceRequests
+		if err := rows.Scan(
+			&i.ID,
+			&i.CompanyID,
+			&i.SpiderFrameID,
+			&i.RequestedByMemberID,
+			&i.AssignedOperatorID,
+			&i.RequestType,
+			&i.Status,
+			&i.AgreedFeeIdr,
+			&i.ScheduledDate,
+			&i.CompletedAt,
+			&i.ResultMediaUrl,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMediaEvidencesByCompanyID = `-- name: ListMediaEvidencesByCompanyID :many
+SELECT DISTINCT me.id, me.project_id, me.spider_frame_id, me.coral_fragment_id, me.company_id, me.captured_by_operator_id, me.verified_by_operator_id, me.uploaded_by_admin_id, me.media_type, me.milestone_month, me.milestone_title, me.subtitle_metrics, me.media_url, me.raw_archive_url, me.gps_latitude, me.gps_longitude, me.depth_meters, me.is_verified_healthy, me.cv_model_version, me.cv_confidence_score, me.cv_raw_response, me.exif_metadata, me.captured_at, me.created_at, me.donation_id
+FROM media_evidences me
+LEFT JOIN spider_frames sf ON me.spider_frame_id = sf.id
+WHERE me.company_id = $1 OR sf.company_id = $1
+ORDER BY me.captured_at DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListMediaEvidencesByCompanyIDParams struct {
+	CompanyID pgtype.UUID `json:"company_id"`
+	Limit     int32       `json:"limit"`
+	Offset    int32       `json:"offset"`
+}
+
+func (q *Queries) ListMediaEvidencesByCompanyID(ctx context.Context, arg ListMediaEvidencesByCompanyIDParams) ([]MediaEvidences, error) {
+	rows, err := q.db.Query(ctx, listMediaEvidencesByCompanyID, arg.CompanyID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MediaEvidences
+	for rows.Next() {
+		var i MediaEvidences
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SpiderFrameID,
+			&i.CoralFragmentID,
+			&i.CompanyID,
+			&i.CapturedByOperatorID,
+			&i.VerifiedByOperatorID,
+			&i.UploadedByAdminID,
+			&i.MediaType,
+			&i.MilestoneMonth,
+			&i.MilestoneTitle,
+			&i.SubtitleMetrics,
+			&i.MediaUrl,
+			&i.RawArchiveUrl,
+			&i.GpsLatitude,
+			&i.GpsLongitude,
+			&i.DepthMeters,
+			&i.IsVerifiedHealthy,
+			&i.CvModelVersion,
+			&i.CvConfidenceScore,
+			&i.CvRawResponse,
+			&i.ExifMetadata,
+			&i.CapturedAt,
+			&i.CreatedAt,
+			&i.DonationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSpiderFramesByCompanyID = `-- name: ListSpiderFramesByCompanyID :many
+SELECT id, frame_code, company_id, sponsorship_invoice_id, zone_id, depth_meters, latitude, longitude, max_capacity_fragments, fragments_planted, physical_health_status, plaque_inscription_text, plaque_material, plaque_dimensions, plaque_3d_preview_url, biofouling_status, last_cleaned_at, next_maintenance_at, deployed_at, is_active, created_at FROM spider_frames
+WHERE company_id = $1
+ORDER BY frame_code ASC
+`
+
+func (q *Queries) ListSpiderFramesByCompanyID(ctx context.Context, companyID pgtype.UUID) ([]SpiderFrames, error) {
+	rows, err := q.db.Query(ctx, listSpiderFramesByCompanyID, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpiderFrames
+	for rows.Next() {
+		var i SpiderFrames
+		if err := rows.Scan(
+			&i.ID,
+			&i.FrameCode,
+			&i.CompanyID,
+			&i.SponsorshipInvoiceID,
+			&i.ZoneID,
+			&i.DepthMeters,
+			&i.Latitude,
+			&i.Longitude,
+			&i.MaxCapacityFragments,
+			&i.FragmentsPlanted,
+			&i.PhysicalHealthStatus,
+			&i.PlaqueInscriptionText,
+			&i.PlaqueMaterial,
+			&i.PlaqueDimensions,
+			&i.Plaque3dPreviewUrl,
+			&i.BiofoulingStatus,
+			&i.LastCleanedAt,
+			&i.NextMaintenanceAt,
+			&i.DeployedAt,
+			&i.IsActive,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markB2BInvoicePaid = `-- name: MarkB2BInvoicePaid :one
+UPDATE b2b_sponsorship_invoices
+SET status = 'paid',
+    payment_proof_url = COALESCE($2, payment_proof_url),
+    external_gateway_ref = COALESCE($3, external_gateway_ref),
+    paid_at = NOW()
+WHERE id = $1
+RETURNING id, invoice_number, company_id, contract_id, created_by_member_id, sponsored_frames_count, sponsored_fragments_count, currency_code, total_amount, settlement_currency_code, settlement_amount, fx_rate_snapshot, payment_method, payment_provider, status, external_gateway_ref, invoice_pdf_url, payment_proof_url, due_date, paid_at, created_at
+`
+
+type MarkB2BInvoicePaidParams struct {
+	ID                 uuid.UUID   `json:"id"`
+	PaymentProofUrl    pgtype.Text `json:"payment_proof_url"`
+	ExternalGatewayRef pgtype.Text `json:"external_gateway_ref"`
+}
+
+func (q *Queries) MarkB2BInvoicePaid(ctx context.Context, arg MarkB2BInvoicePaidParams) (B2bSponsorshipInvoices, error) {
+	row := q.db.QueryRow(ctx, markB2BInvoicePaid, arg.ID, arg.PaymentProofUrl, arg.ExternalGatewayRef)
+	var i B2bSponsorshipInvoices
+	err := row.Scan(
+		&i.ID,
+		&i.InvoiceNumber,
+		&i.CompanyID,
+		&i.ContractID,
+		&i.CreatedByMemberID,
+		&i.SponsoredFramesCount,
+		&i.SponsoredFragmentsCount,
+		&i.CurrencyCode,
+		&i.TotalAmount,
+		&i.SettlementCurrencyCode,
+		&i.SettlementAmount,
+		&i.FxRateSnapshot,
+		&i.PaymentMethod,
+		&i.PaymentProvider,
+		&i.Status,
+		&i.ExternalGatewayRef,
+		&i.InvoicePdfUrl,
+		&i.PaymentProofUrl,
+		&i.DueDate,
+		&i.PaidAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateB2BContractStatus = `-- name: UpdateB2BContractStatus :one
+UPDATE b2b_contracts
+SET status = $2
+WHERE id = $1
+RETURNING id, company_id, package_id, renewed_from_contract_id, created_by_member_id, status, currency_code, contract_value, start_date, end_date, auto_renew, created_at
+`
+
+type UpdateB2BContractStatusParams struct {
+	ID     uuid.UUID      `json:"id"`
+	Status ContractStatus `json:"status"`
+}
+
+func (q *Queries) UpdateB2BContractStatus(ctx context.Context, arg UpdateB2BContractStatusParams) (B2bContracts, error) {
+	row := q.db.QueryRow(ctx, updateB2BContractStatus, arg.ID, arg.Status)
+	var i B2bContracts
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.PackageID,
+		&i.RenewedFromContractID,
+		&i.CreatedByMemberID,
+		&i.Status,
+		&i.CurrencyCode,
+		&i.ContractValue,
+		&i.StartDate,
+		&i.EndDate,
+		&i.AutoRenew,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateCompanySettings = `-- name: UpdateCompanySettings :one
+UPDATE companies
+SET mandatory_framework = COALESCE($2, mandatory_framework),
+    biodiversity_standard = COALESCE($3, biodiversity_standard),
+    reporting_frequency = COALESCE($4, reporting_frequency),
+    export_format = COALESCE($5, export_format),
+    external_auditor_direct_access = COALESCE($6, external_auditor_direct_access),
+    annual_fragment_target = COALESCE($7, annual_fragment_target),
+    target_sroi_ratio = COALESCE($8, target_sroi_ratio),
+    default_plaque_inscription_text = COALESCE($9, default_plaque_inscription_text),
+    public_transparency_feed_enabled = COALESCE($10, public_transparency_feed_enabled),
+    send_monthly_cleaning_cert = COALESCE($11, send_monthly_cleaning_cert)
+WHERE id = $1
+RETURNING id, legal_name, idx_ojk_ticker, vector_logo_url, pic_name, work_email, contact_phone, mandatory_framework, biodiversity_standard, reporting_frequency, export_format, external_auditor_direct_access, annual_fragment_target, baseline_survival_benchmark, target_sroi_ratio, default_plaque_inscription_text, public_transparency_feed_enabled, send_monthly_cleaning_cert, created_at
+`
+
+type UpdateCompanySettingsParams struct {
+	ID                            uuid.UUID      `json:"id"`
+	MandatoryFramework            pgtype.Text    `json:"mandatory_framework"`
+	BiodiversityStandard          pgtype.Text    `json:"biodiversity_standard"`
+	ReportingFrequency            pgtype.Text    `json:"reporting_frequency"`
+	ExportFormat                  pgtype.Text    `json:"export_format"`
+	ExternalAuditorDirectAccess   pgtype.Bool    `json:"external_auditor_direct_access"`
+	AnnualFragmentTarget          pgtype.Int4    `json:"annual_fragment_target"`
+	TargetSroiRatio               pgtype.Numeric `json:"target_sroi_ratio"`
+	DefaultPlaqueInscriptionText  pgtype.Text    `json:"default_plaque_inscription_text"`
+	PublicTransparencyFeedEnabled pgtype.Bool    `json:"public_transparency_feed_enabled"`
+	SendMonthlyCleaningCert       pgtype.Bool    `json:"send_monthly_cleaning_cert"`
+}
+
+func (q *Queries) UpdateCompanySettings(ctx context.Context, arg UpdateCompanySettingsParams) (Companies, error) {
+	row := q.db.QueryRow(ctx, updateCompanySettings,
+		arg.ID,
+		arg.MandatoryFramework,
+		arg.BiodiversityStandard,
+		arg.ReportingFrequency,
+		arg.ExportFormat,
+		arg.ExternalAuditorDirectAccess,
+		arg.AnnualFragmentTarget,
+		arg.TargetSroiRatio,
+		arg.DefaultPlaqueInscriptionText,
+		arg.PublicTransparencyFeedEnabled,
+		arg.SendMonthlyCleaningCert,
+	)
+	var i Companies
+	err := row.Scan(
+		&i.ID,
+		&i.LegalName,
+		&i.IdxOjkTicker,
+		&i.VectorLogoUrl,
+		&i.PicName,
+		&i.WorkEmail,
+		&i.ContactPhone,
+		&i.MandatoryFramework,
+		&i.BiodiversityStandard,
+		&i.ReportingFrequency,
+		&i.ExportFormat,
+		&i.ExternalAuditorDirectAccess,
+		&i.AnnualFragmentTarget,
+		&i.BaselineSurvivalBenchmark,
+		&i.TargetSroiRatio,
+		&i.DefaultPlaqueInscriptionText,
+		&i.PublicTransparencyFeedEnabled,
+		&i.SendMonthlyCleaningCert,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateESGAuditReportStatus = `-- name: UpdateESGAuditReportStatus :one
+UPDATE esg_audit_reports
+SET auditor_status = $2,
+    visual_annex_zip_url = COALESCE($3, visual_annex_zip_url)
+WHERE id = $1
+RETURNING id, company_id, generated_by_member_id, title, fiscal_year, fiscal_quarter, reporting_period_label, pojk51_readiness_pct, gri_criteria_met, assurance_grade, chapter_pdf_url, raw_dataset_csv_url, visual_annex_zip_url, auditor_status, created_at
+`
+
+type UpdateESGAuditReportStatusParams struct {
+	ID                uuid.UUID         `json:"id"`
+	AuditorStatus     ReportAuditStatus `json:"auditor_status"`
+	VisualAnnexZipUrl pgtype.Text       `json:"visual_annex_zip_url"`
+}
+
+func (q *Queries) UpdateESGAuditReportStatus(ctx context.Context, arg UpdateESGAuditReportStatusParams) (EsgAuditReports, error) {
+	row := q.db.QueryRow(ctx, updateESGAuditReportStatus, arg.ID, arg.AuditorStatus, arg.VisualAnnexZipUrl)
+	var i EsgAuditReports
+	err := row.Scan(
+		&i.ID,
+		&i.CompanyID,
+		&i.GeneratedByMemberID,
+		&i.Title,
+		&i.FiscalYear,
+		&i.FiscalQuarter,
+		&i.ReportingPeriodLabel,
+		&i.Pojk51ReadinessPct,
+		&i.GriCriteriaMet,
+		&i.AssuranceGrade,
+		&i.ChapterPdfUrl,
+		&i.RawDatasetCsvUrl,
+		&i.VisualAnnexZipUrl,
+		&i.AuditorStatus,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateSpiderFrameCleaningStatus = `-- name: UpdateSpiderFrameCleaningStatus :exec
+UPDATE spider_frames
+SET last_cleaned_at = CURRENT_DATE,
+    next_maintenance_at = (CURRENT_DATE + INTERVAL '30 days')::date,
+    biofouling_status = 'clean'
+WHERE id = $1
+`
+
+func (q *Queries) UpdateSpiderFrameCleaningStatus(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, updateSpiderFrameCleaningStatus, id)
+	return err
+}
+
+const updateSpiderFramePlaque = `-- name: UpdateSpiderFramePlaque :one
+UPDATE spider_frames
+SET plaque_inscription_text = COALESCE($3, plaque_inscription_text),
+    plaque_material = COALESCE($4, plaque_material),
+    plaque_dimensions = COALESCE($5, plaque_dimensions),
+    plaque_3d_preview_url = COALESCE($6, plaque_3d_preview_url)
+WHERE id = $1 AND company_id = $2
+RETURNING id, frame_code, company_id, sponsorship_invoice_id, zone_id, depth_meters, latitude, longitude, max_capacity_fragments, fragments_planted, physical_health_status, plaque_inscription_text, plaque_material, plaque_dimensions, plaque_3d_preview_url, biofouling_status, last_cleaned_at, next_maintenance_at, deployed_at, is_active, created_at
+`
+
+type UpdateSpiderFramePlaqueParams struct {
+	ID                    uuid.UUID   `json:"id"`
+	CompanyID             pgtype.UUID `json:"company_id"`
+	PlaqueInscriptionText pgtype.Text `json:"plaque_inscription_text"`
+	PlaqueMaterial        pgtype.Text `json:"plaque_material"`
+	PlaqueDimensions      pgtype.Text `json:"plaque_dimensions"`
+	Plaque3dPreviewUrl    pgtype.Text `json:"plaque_3d_preview_url"`
+}
+
+func (q *Queries) UpdateSpiderFramePlaque(ctx context.Context, arg UpdateSpiderFramePlaqueParams) (SpiderFrames, error) {
+	row := q.db.QueryRow(ctx, updateSpiderFramePlaque,
+		arg.ID,
+		arg.CompanyID,
+		arg.PlaqueInscriptionText,
+		arg.PlaqueMaterial,
+		arg.PlaqueDimensions,
+		arg.Plaque3dPreviewUrl,
+	)
+	var i SpiderFrames
+	err := row.Scan(
+		&i.ID,
+		&i.FrameCode,
+		&i.CompanyID,
+		&i.SponsorshipInvoiceID,
+		&i.ZoneID,
+		&i.DepthMeters,
+		&i.Latitude,
+		&i.Longitude,
+		&i.MaxCapacityFragments,
+		&i.FragmentsPlanted,
+		&i.PhysicalHealthStatus,
+		&i.PlaqueInscriptionText,
+		&i.PlaqueMaterial,
+		&i.PlaqueDimensions,
+		&i.Plaque3dPreviewUrl,
+		&i.BiofoulingStatus,
+		&i.LastCleanedAt,
+		&i.NextMaintenanceAt,
+		&i.DeployedAt,
+		&i.IsActive,
+		&i.CreatedAt,
+	)
+	return i, err
 }

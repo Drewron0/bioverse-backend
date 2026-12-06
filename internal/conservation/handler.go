@@ -68,6 +68,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMiddleware, adminMiddleware f
 			ops.Get("/v1/admin/conservation/projects/{id}/fragments", h.handleAdminListProjectUnits)
 			ops.Post("/v1/admin/conservation/frames", h.handleAdminCreateFrame)
 			ops.Get("/v1/admin/conservation/frames", h.handleAdminListFrames)
+			ops.Post("/v1/admin/conservation/incidents", h.handleAdminReportIncident)
+			ops.Get("/v1/admin/conservation/incidents", h.handleAdminListIncidents)
+			ops.Patch("/v1/admin/conservation/incidents/{id}/resolve", h.handleAdminResolveIncident)
+			ops.Patch("/v1/admin/conservation/fragments/{id}/status", h.handleAdminUpdateFragmentLifecycle)
 		})
 
 		adminRouter.Group(func(content chi.Router) {
@@ -1214,4 +1218,168 @@ func (h *Handler) handleAdminListProjectUnits(w http.ResponseWriter, r *http.Req
 		"limit":  limit,
 		"offset": offset,
 	})
+}
+
+type reportIncidentRequest struct {
+	ProjectID            uuid.UUID                       `json:"project_id"`
+	SpiderFrameID        *uuid.UUID                      `json:"spider_frame_id,omitempty"`
+	ReportedByOperatorID *uuid.UUID                      `json:"reported_by_operator_id,omitempty"`
+	IncidentStatus       store.EnvironmentalHealthStatus `json:"incident_status"`
+	Title                string                          `json:"title"`
+	Description          string                          `json:"description"`
+	AffectedUnitsCount   int32                           `json:"affected_units_count"`
+	OccurredAt           *time.Time                      `json:"occurred_at,omitempty"`
+}
+
+func isValidHealthStatus(s store.EnvironmentalHealthStatus) bool {
+	switch s {
+	case store.EnvironmentalHealthStatusHealthy,
+		store.EnvironmentalHealthStatusStressed,
+		store.EnvironmentalHealthStatusBleaching,
+		store.EnvironmentalHealthStatusDiseased,
+		store.EnvironmentalHealthStatusRecovering,
+		store.EnvironmentalHealthStatusCritical,
+		store.EnvironmentalHealthStatusDead:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *Handler) handleAdminReportIncident(w http.ResponseWriter, r *http.Request) {
+	var req reportIncidentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if req.ProjectID == uuid.Nil || req.Title == "" || req.Description == "" || !isValidHealthStatus(req.IncidentStatus) {
+		httperr.BadRequest(w, r, "project_id, valid incident_status, title, and description are required", nil)
+		return
+	}
+
+	var adminIDPtr *uuid.UUID
+	if adminID, ok := identity.GetAdminIDFromContext(r.Context()); ok {
+		adminIDPtr = &adminID
+	}
+	occurredAt := time.Now().UTC()
+	if req.OccurredAt != nil && !req.OccurredAt.IsZero() {
+		occurredAt = *req.OccurredAt
+	}
+
+	rec, err := h.service.ReportProjectIncident(r.Context(), ReportProjectIncidentInput{
+		ProjectID:            req.ProjectID,
+		SpiderFrameID:        req.SpiderFrameID,
+		ReportedByAdminID:    adminIDPtr,
+		ReportedByOperatorID: req.ReportedByOperatorID,
+		IncidentStatus:       req.IncidentStatus,
+		Title:                req.Title,
+		Description:          req.Description,
+		AffectedUnitsCount:   req.AffectedUnitsCount,
+		OccurredAt:           occurredAt,
+	})
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusCreated, rec)
+}
+
+func (h *Handler) handleAdminListIncidents(w http.ResponseWriter, r *http.Request) {
+	var projectID *uuid.UUID
+	if raw := r.URL.Query().Get("project_id"); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			httperr.BadRequest(w, r, "Invalid project_id UUID", nil)
+			return
+		}
+		projectID = &parsed
+	}
+
+	limit := int32(50)
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 200 {
+			limit = int32(v)
+		}
+	}
+	offset := int32(0)
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = int32(v)
+		}
+	}
+
+	items, err := h.service.ListProjectIncidents(r.Context(), projectID, limit, offset)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) handleAdminResolveIncident(w http.ResponseWriter, r *http.Request) {
+	incidentID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid incident UUID", nil)
+		return
+	}
+	rec, err := h.service.ResolveProjectIncident(r.Context(), incidentID)
+	if err != nil {
+		httperr.NotFound(w, r, "Project incident not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+
+type updateFragmentLifecycleRequest struct {
+	LifecycleStatus     store.FragmentLifecycleStatus    `json:"lifecycle_status"`
+	HealthStatus        *store.EnvironmentalHealthStatus `json:"health_status,omitempty"`
+	PlantedByOperatorID *uuid.UUID                       `json:"planted_by_operator_id,omitempty"`
+	LatestPhotoURL      string                           `json:"latest_photo_url,omitempty"`
+}
+
+func isValidFragmentLifecycleStatus(s store.FragmentLifecycleStatus) bool {
+	switch s {
+	case store.FragmentLifecycleStatusPendingPlanting,
+		store.FragmentLifecycleStatusPlanted,
+		store.FragmentLifecycleStatusMonitoring,
+		store.FragmentLifecycleStatusDeceased,
+		store.FragmentLifecycleStatusRelocated:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *Handler) handleAdminUpdateFragmentLifecycle(w http.ResponseWriter, r *http.Request) {
+	fragID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httperr.BadRequest(w, r, "Invalid fragment UUID", nil)
+		return
+	}
+	var req updateFragmentLifecycleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httperr.BadRequest(w, r, "Invalid request body", nil)
+		return
+	}
+	if !isValidFragmentLifecycleStatus(req.LifecycleStatus) {
+		httperr.BadRequest(w, r, "Invalid lifecycle_status", nil)
+		return
+	}
+	if req.HealthStatus != nil && !isValidHealthStatus(*req.HealthStatus) {
+		httperr.BadRequest(w, r, "Invalid health_status", nil)
+		return
+	}
+
+	rec, err := h.service.UpdateFragmentLifecycle(r.Context(), fragID, UpdateFragmentLifecycleInput{
+		LifecycleStatus:     req.LifecycleStatus,
+		HealthStatus:        req.HealthStatus,
+		PlantedByOperatorID: req.PlantedByOperatorID,
+		LatestPhotoURL:      req.LatestPhotoURL,
+	})
+	if err != nil {
+		httperr.NotFound(w, r, "Coral fragment not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
 }

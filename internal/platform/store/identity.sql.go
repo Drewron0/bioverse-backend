@@ -856,6 +856,18 @@ func (q *Queries) RevokeAdminToken(ctx context.Context, tokenHash string) error 
 	return err
 }
 
+const revokeAllUserTokensAnyType = `-- name: RevokeAllUserTokensAnyType :exec
+UPDATE user_tokens
+SET revoked_at = NOW(),
+    fcm_device_token = NULL
+WHERE user_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeAllUserTokensAnyType(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokeAllUserTokensAnyType, userID)
+	return err
+}
+
 const revokeAllUserTokensForUser = `-- name: RevokeAllUserTokensForUser :exec
 UPDATE user_tokens
 SET revoked_at = NOW()
@@ -880,6 +892,17 @@ WHERE id = $1
 
 func (q *Queries) RevokeUserToken(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeUserToken, id)
+	return err
+}
+
+const softDeleteUser = `-- name: SoftDeleteUser :exec
+UPDATE users
+SET deleted_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) SoftDeleteUser(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, softDeleteUser, id)
 	return err
 }
 

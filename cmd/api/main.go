@@ -164,8 +164,11 @@ func setupRouter(cfg *config.Config, log *slog.Logger, db *pgxpool.Pool) http.Ha
 		fcmDispatcher := notification.NewFCMDispatcher(cfg.Notification.FCMCredentialsPath, log)
 
 		identityService := identity.NewService(db, queries, cfg, emailSender, fcmDispatcher)
+		auditedAdminMiddleware := func(next http.Handler) http.Handler {
+			return adminAuthMiddleware(identity.AdminAuditMiddleware(identityService)(next))
+		}
 		identityHandler := identity.NewHandler(identityService)
-		identityHandler.RegisterRoutes(r, userAuthMiddleware, adminAuthMiddleware)
+		identityHandler.RegisterRoutes(r, userAuthMiddleware, auditedAdminMiddleware)
 
 		uploadService := upload.NewService(upload.Config{
 			Endpoint:      cfg.Storage.Endpoint,
@@ -181,11 +184,11 @@ func setupRouter(cfg *config.Config, log *slog.Logger, db *pgxpool.Pool) http.Ha
 
 		conservationService := conservation.NewService(db, queries)
 		conservationHandler := conservation.NewHandler(conservationService)
-		conservationHandler.RegisterRoutes(r, userAuthMiddleware, adminAuthMiddleware)
+		conservationHandler.RegisterRoutes(r, userAuthMiddleware, auditedAdminMiddleware)
 
 		catalogService := catalog.NewService(db, queries, cfg.App.Environment == "production")
 		catalogHandler := catalog.NewHandler(catalogService)
-		catalogHandler.RegisterRoutes(r, userAuthMiddleware, adminAuthMiddleware)
+		catalogHandler.RegisterRoutes(r, userAuthMiddleware, auditedAdminMiddleware)
 
 		xenditGateway := payment.NewXenditClient(cfg.Payment.XenditSecretKey, log)
 
@@ -221,11 +224,11 @@ func setupRouter(cfg *config.Config, log *slog.Logger, db *pgxpool.Pool) http.Ha
 
 		fieldopsService := fieldops.NewService(db, queries, cfg.Auth.AppEncryptionKey, cfg.Auth.HMACSecret)
 		fieldopsHandler := fieldops.NewHandler(fieldopsService)
-		fieldopsHandler.RegisterRoutes(r, adminAuthMiddleware)
+		fieldopsHandler.RegisterRoutes(r, auditedAdminMiddleware)
 
 		b2bService := b2b.NewService(db, queries)
 		b2bHandler := b2b.NewHandler(b2bService)
-		b2bHandler.RegisterRoutes(r, adminAuthMiddleware, userAuthMiddleware)
+		b2bHandler.RegisterRoutes(r, auditedAdminMiddleware, userAuthMiddleware)
 	}
 
 	return r

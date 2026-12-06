@@ -13,23 +13,34 @@ import (
 
 type Querier interface {
 	AdvanceSubscriptionBillingCycle(ctx context.Context, arg AdvanceSubscriptionBillingCycleParams) (DonationSubscriptions, error)
+	AnonymiseDeletedUsers(ctx context.Context) (int64, error)
 	ClaimSponsoredQuota(ctx context.Context, id uuid.UUID) (SponsoredAdoptionQuotas, error)
+	CleanupExpiredAdminTokens(ctx context.Context) (int64, error)
+	CleanupExpiredUserTokens(ctx context.Context) (int64, error)
 	ClearUserPrimaryPets(ctx context.Context, userID uuid.UUID) error
+	CompleteFieldServiceRequest(ctx context.Context, arg CompleteFieldServiceRequestParams) (FieldServiceRequests, error)
 	ConfirmAdminMFA(ctx context.Context, id uuid.UUID) error
 	CountActiveCoralFragmentsByUserID(ctx context.Context, adoptedByUserID pgtype.UUID) (int64, error)
 	CreateAdminToken(ctx context.Context, arg CreateAdminTokenParams) (CreateAdminTokenRow, error)
+	CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) (AuditLogs, error)
 	CreateB2BContract(ctx context.Context, arg CreateB2BContractParams) (B2bContracts, error)
+	CreateB2BPackage(ctx context.Context, arg CreateB2BPackageParams) (B2bPackages, error)
+	CreateB2BSponsorshipInvoice(ctx context.Context, arg CreateB2BSponsorshipInvoiceParams) (B2bSponsorshipInvoices, error)
+	CreateCommunityGroup(ctx context.Context, arg CreateCommunityGroupParams) (CommunityGroups, error)
 	CreateCompany(ctx context.Context, arg CreateCompanyParams) (Companies, error)
 	CreateCompanyMember(ctx context.Context, arg CreateCompanyMemberParams) (CompanyMembers, error)
 	CreateConservationProject(ctx context.Context, arg CreateConservationProjectParams) (ConservationProjects, error)
 	CreateConservationZone(ctx context.Context, arg CreateConservationZoneParams) (ConservationZones, error)
 	CreateCoralFragment(ctx context.Context, arg CreateCoralFragmentParams) (CreateCoralFragmentRow, error)
+	CreateCorporatePRAsset(ctx context.Context, arg CreateCorporatePRAssetParams) (CorporatePrAssets, error)
 	CreateDigitalProduct(ctx context.Context, arg CreateDigitalProductParams) (DigitalProducts, error)
 	CreateDonation(ctx context.Context, arg CreateDonationParams) (Donations, error)
 	CreateDonationSubscription(ctx context.Context, arg CreateDonationSubscriptionParams) (DonationSubscriptions, error)
 	CreateESGAuditReport(ctx context.Context, arg CreateESGAuditReportParams) (EsgAuditReports, error)
 	CreateESGBiodiversityMetric(ctx context.Context, arg CreateESGBiodiversityMetricParams) (EsgBiodiversityMetrics, error)
+	CreateExchangeRate(ctx context.Context, arg CreateExchangeRateParams) (ExchangeRates, error)
 	CreateFieldOperator(ctx context.Context, arg CreateFieldOperatorParams) (FieldOperators, error)
+	CreateFieldServiceRequest(ctx context.Context, arg CreateFieldServiceRequestParams) (FieldServiceRequests, error)
 	CreateIAPTransaction(ctx context.Context, arg CreateIAPTransactionParams) (IapTransactions, error)
 	CreateMediaEvidence(ctx context.Context, arg CreateMediaEvidenceParams) (MediaEvidences, error)
 	CreateMission(ctx context.Context, arg CreateMissionParams) (EcoMissions, error)
@@ -40,14 +51,18 @@ type Querier interface {
 	CreateOperatorWorkLog(ctx context.Context, arg CreateOperatorWorkLogParams) (OperatorWorkLogs, error)
 	CreatePetBoost(ctx context.Context, arg CreatePetBoostParams) (PetBoosts, error)
 	CreatePointLedgerEntry(ctx context.Context, arg CreatePointLedgerEntryParams) (PointLedgers, error)
+	CreateProjectIncident(ctx context.Context, arg CreateProjectIncidentParams) (ProjectIncidents, error)
 	CreateSpiderFrame(ctx context.Context, arg CreateSpiderFrameParams) (SpiderFrames, error)
 	CreateSponsoredAdoptionQuota(ctx context.Context, arg CreateSponsoredAdoptionQuotaParams) (SponsoredAdoptionQuotas, error)
 	CreateSubscriptionPlan(ctx context.Context, arg CreateSubscriptionPlanParams) (SubscriptionPlans, error)
+	CreateSubseaTelemetryLog(ctx context.Context, arg CreateSubseaTelemetryLogParams) (SubseaTelemetryLogs, error)
+	CreateSurveyRecord(ctx context.Context, arg CreateSurveyRecordParams) (SurveyRecords, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	CreateUserStreak(ctx context.Context, userID uuid.UUID) (UserStreaks, error)
 	CreateUserToken(ctx context.Context, arg CreateUserTokenParams) (CreateUserTokenRow, error)
 	CreateVirtualPet(ctx context.Context, arg CreateVirtualPetParams) (VirtualPets, error)
 	CreditUserPoints(ctx context.Context, arg CreditUserPointsParams) (CreditUserPointsRow, error)
+	DecayInactivePetHealth(ctx context.Context) (int64, error)
 	DecrementUserInventoryItem(ctx context.Context, arg DecrementUserInventoryItemParams) (UserDigitalInventories, error)
 	DeleteNewsArticle(ctx context.Context, id uuid.UUID) error
 	EquipVirtualPetProduct(ctx context.Context, arg EquipVirtualPetProductParams) (VirtualPets, error)
@@ -57,6 +72,7 @@ type Querier interface {
 	GetCompanyByID(ctx context.Context, id uuid.UUID) (Companies, error)
 	GetCompanyDashboardSummary(ctx context.Context, id uuid.UUID) (GetCompanyDashboardSummaryRow, error)
 	GetCompanyMemberByUserID(ctx context.Context, userID pgtype.UUID) (CompanyMembers, error)
+	GetCompanySROIAggregates(ctx context.Context, id uuid.UUID) (GetCompanySROIAggregatesRow, error)
 	GetConservationProjectByID(ctx context.Context, id uuid.UUID) (GetConservationProjectByIDRow, error)
 	GetConservationZoneByID(ctx context.Context, id uuid.UUID) (ConservationZones, error)
 	GetCoralFragmentByID(ctx context.Context, id uuid.UUID) (GetCoralFragmentByIDRow, error)
@@ -66,6 +82,7 @@ type Querier interface {
 	GetDonationByID(ctx context.Context, id uuid.UUID) (Donations, error)
 	GetDonationByIdempotencyKey(ctx context.Context, idempotencyKey string) (Donations, error)
 	GetDonationDetailByID(ctx context.Context, id uuid.UUID) (GetDonationDetailByIDRow, error)
+	GetESGAuditReportByID(ctx context.Context, arg GetESGAuditReportByIDParams) (EsgAuditReports, error)
 	GetFieldOperatorByID(ctx context.Context, id uuid.UUID) (FieldOperators, error)
 	GetFieldOperatorByNIKHash(ctx context.Context, nikHmac pgtype.Text) (FieldOperators, error)
 	GetIAPTransactionByStoreTxID(ctx context.Context, arg GetIAPTransactionByStoreTxIDParams) (IapTransactions, error)
@@ -98,6 +115,7 @@ type Querier interface {
 	IncrementProjectFundedUnits(ctx context.Context, arg IncrementProjectFundedUnitsParams) (IncrementProjectFundedUnitsRow, error)
 	IncrementSpiderFrameFragmentsPlanted(ctx context.Context, arg IncrementSpiderFrameFragmentsPlantedParams) (IncrementSpiderFrameFragmentsPlantedRow, error)
 	LinkCompanyMemberUserByEmail(ctx context.Context, arg LinkCompanyMemberUserByEmailParams) error
+	LinkSpiderFrameToCompanyInvoice(ctx context.Context, arg LinkSpiderFrameToCompanyInvoiceParams) error
 	LinkWorkLogsToPayout(ctx context.Context, arg LinkWorkLogsToPayoutParams) error
 	ListActiveB2BPackages(ctx context.Context) ([]B2bPackages, error)
 	ListActiveCurrencies(ctx context.Context) ([]Currencies, error)
@@ -106,7 +124,12 @@ type Querier interface {
 	ListActiveMissionsForUser(ctx context.Context, arg ListActiveMissionsForUserParams) ([]ListActiveMissionsForUserRow, error)
 	ListActivePetBoosts(ctx context.Context, petID uuid.UUID) ([]PetBoosts, error)
 	ListActiveSubscriptionPlans(ctx context.Context, currencyCode string) ([]ListActiveSubscriptionPlansRow, error)
+	ListAllESGMetricsByCompany(ctx context.Context, companyID uuid.UUID) ([]EsgBiodiversityMetrics, error)
 	ListAllMissions(ctx context.Context) ([]EcoMissions, error)
+	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLogs, error)
+	ListB2BSponsorshipInvoicesByCompany(ctx context.Context, companyID uuid.UUID) ([]B2bSponsorshipInvoices, error)
+	ListCommunityGroups(ctx context.Context) ([]CommunityGroups, error)
+	ListCommunityGroupsByZone(ctx context.Context, zoneID uuid.UUID) ([]CommunityGroups, error)
 	ListCompanies(ctx context.Context) ([]Companies, error)
 	ListCompanyMembers(ctx context.Context, companyID uuid.UUID) ([]CompanyMembers, error)
 	// include_all = true lists every status for the admin console;
@@ -116,6 +139,7 @@ type Querier interface {
 	ListContractsByCompanyID(ctx context.Context, companyID uuid.UUID) ([]ListContractsByCompanyIDRow, error)
 	ListCoralFragmentsByUserID(ctx context.Context, adoptedByUserID pgtype.UUID) ([]ListCoralFragmentsByUserIDRow, error)
 	ListCoralMilestonesByFragmentID(ctx context.Context, coralFragmentID pgtype.UUID) ([]ListCoralMilestonesByFragmentIDRow, error)
+	ListCorporatePRAssetsByCompanyID(ctx context.Context, companyID uuid.UUID) ([]CorporatePrAssets, error)
 	// Milestone photos recorded for a mangrove/tree unit (one paid donation).
 	ListDonationUnitMilestones(ctx context.Context, donationID pgtype.UUID) ([]ListDonationUnitMilestonesRow, error)
 	ListDonationsByUserID(ctx context.Context, userID uuid.UUID) ([]ListDonationsByUserIDRow, error)
@@ -125,6 +149,8 @@ type Querier interface {
 	ListESGMetricsByCompany(ctx context.Context, arg ListESGMetricsByCompanyParams) ([]EsgBiodiversityMetrics, error)
 	ListExpiredPendingDonations(ctx context.Context, limit int32) ([]Donations, error)
 	ListFieldOperatorsByZone(ctx context.Context, zoneID uuid.UUID) ([]FieldOperators, error)
+	ListFieldServiceRequestsByCompanyID(ctx context.Context, arg ListFieldServiceRequestsByCompanyIDParams) ([]FieldServiceRequests, error)
+	ListMediaEvidencesByCompanyID(ctx context.Context, arg ListMediaEvidencesByCompanyIDParams) ([]MediaEvidences, error)
 	ListMediaEvidencesByFragmentID(ctx context.Context, coralFragmentID pgtype.UUID) ([]MediaEvidences, error)
 	ListMediaEvidencesByProjectID(ctx context.Context, arg ListMediaEvidencesByProjectIDParams) ([]MediaEvidences, error)
 	ListNewsArticles(ctx context.Context, limit int32) ([]NewsArticles, error)
@@ -133,12 +159,20 @@ type Querier interface {
 	ListOperatorPayouts(ctx context.Context, operatorID uuid.UUID) ([]ListOperatorPayoutsRow, error)
 	ListOperatorWorkLogs(ctx context.Context, arg ListOperatorWorkLogsParams) ([]ListOperatorWorkLogsRow, error)
 	ListPendingMissionSubmissions(ctx context.Context, limit int32) ([]ListPendingMissionSubmissionsRow, error)
+	ListProjectIncidents(ctx context.Context, arg ListProjectIncidentsParams) ([]ProjectIncidents, error)
 	// Adopted units of one project for the admin console: coral fragments for
 	// coral projects, one row per paid donation for mangrove/tree projects.
 	ListProjectUnitsForAdmin(ctx context.Context, arg ListProjectUnitsForAdminParams) ([]ListProjectUnitsForAdminRow, error)
+	ListRecentSubseaTelemetryLogs(ctx context.Context, arg ListRecentSubseaTelemetryLogsParams) ([]SubseaTelemetryLogs, error)
+	ListSpiderFramesByCompanyID(ctx context.Context, companyID pgtype.UUID) ([]SpiderFrames, error)
 	ListSpiderFramesByZoneID(ctx context.Context, zoneID uuid.UUID) ([]SpiderFrames, error)
 	ListSubmissionsByUserID(ctx context.Context, arg ListSubmissionsByUserIDParams) ([]ListSubmissionsByUserIDRow, error)
 	ListSubmissionsForAdmin(ctx context.Context, arg ListSubmissionsForAdminParams) ([]ListSubmissionsForAdminRow, error)
+	ListSubseaTelemetryLogsByCompany(ctx context.Context, arg ListSubseaTelemetryLogsByCompanyParams) ([]SubseaTelemetryLogs, error)
+	ListSubseaTelemetryLogsByZone(ctx context.Context, arg ListSubseaTelemetryLogsByZoneParams) ([]SubseaTelemetryLogs, error)
+	ListSurveyRecords(ctx context.Context, arg ListSurveyRecordsParams) ([]SurveyRecords, error)
+	ListSurveyRecordsByCompany(ctx context.Context, arg ListSurveyRecordsByCompanyParams) ([]SurveyRecords, error)
+	ListSurveyRecordsByProject(ctx context.Context, arg ListSurveyRecordsByProjectParams) ([]SurveyRecords, error)
 	ListUserAdoptedDonationUnits(ctx context.Context, userID uuid.UUID) ([]ListUserAdoptedDonationUnitsRow, error)
 	ListUserInventory(ctx context.Context, userID uuid.UUID) ([]ListUserInventoryRow, error)
 	ListUserSubscriptions(ctx context.Context, userID uuid.UUID) ([]ListUserSubscriptionsRow, error)
@@ -149,30 +183,43 @@ type Querier interface {
 	LockVirtualPetForInteraction(ctx context.Context, arg LockVirtualPetForInteractionParams) (VirtualPets, error)
 	MarkAdminTokenUsed(ctx context.Context, id uuid.UUID) error
 	MarkAllNotificationsAsRead(ctx context.Context, userID uuid.UUID) error
+	MarkB2BInvoicePaid(ctx context.Context, arg MarkB2BInvoicePaidParams) (B2bSponsorshipInvoices, error)
 	MarkDonationExpired(ctx context.Context, id uuid.UUID) (Donations, error)
 	MarkNotificationAsRead(ctx context.Context, arg MarkNotificationAsReadParams) (Notifications, error)
 	MarkUserTokenUsed(ctx context.Context, id uuid.UUID) error
 	RecordAdminLoginFailure(ctx context.Context, id uuid.UUID) (RecordAdminLoginFailureRow, error)
 	RecordAdminLoginSuccess(ctx context.Context, id uuid.UUID) error
 	RecordWebhookEvent(ctx context.Context, arg RecordWebhookEventParams) (WebhookEvents, error)
+	ResolveProjectIncident(ctx context.Context, id uuid.UUID) (ProjectIncidents, error)
 	ReviewMissionSubmission(ctx context.Context, arg ReviewMissionSubmissionParams) (UserMissionSubmissions, error)
 	RevokeAdminToken(ctx context.Context, tokenHash string) error
+	RevokeAllUserTokensAnyType(ctx context.Context, userID uuid.UUID) error
 	RevokeAllUserTokensForUser(ctx context.Context, arg RevokeAllUserTokensForUserParams) error
 	RevokeUserToken(ctx context.Context, id uuid.UUID) error
 	SetPrimaryPet(ctx context.Context, arg SetPrimaryPetParams) (VirtualPets, error)
+	SoftDeleteUser(ctx context.Context, id uuid.UUID) error
 	SpendUserPoints(ctx context.Context, arg SpendUserPointsParams) (SpendUserPointsRow, error)
+	SyncProjectFragmentCounts(ctx context.Context, id uuid.UUID) error
 	UnlockUserPoints(ctx context.Context, arg UnlockUserPointsParams) (UnlockUserPointsRow, error)
 	UpdateAdminMFASecret(ctx context.Context, arg UpdateAdminMFASecretParams) error
+	UpdateB2BContractStatus(ctx context.Context, arg UpdateB2BContractStatusParams) (B2bContracts, error)
+	UpdateCompanySettings(ctx context.Context, arg UpdateCompanySettingsParams) (Companies, error)
 	UpdateConservationProject(ctx context.Context, arg UpdateConservationProjectParams) (ConservationProjects, error)
 	UpdateConservationZone(ctx context.Context, arg UpdateConservationZoneParams) (ConservationZones, error)
 	// Keeps the fragment card photo in step with the newest milestone photo.
 	UpdateCoralFragmentLatestPhoto(ctx context.Context, arg UpdateCoralFragmentLatestPhotoParams) error
+	UpdateCoralFragmentLifecycle(ctx context.Context, arg UpdateCoralFragmentLifecycleParams) (CoralFragments, error)
 	UpdateDigitalProduct(ctx context.Context, arg UpdateDigitalProductParams) (DigitalProducts, error)
 	UpdateDonationPaymentStatus(ctx context.Context, arg UpdateDonationPaymentStatusParams) (Donations, error)
+	UpdateESGAuditReportStatus(ctx context.Context, arg UpdateESGAuditReportStatusParams) (EsgAuditReports, error)
 	UpdateMission(ctx context.Context, arg UpdateMissionParams) (EcoMissions, error)
 	UpdateMissionSubmissionStatus(ctx context.Context, arg UpdateMissionSubmissionStatusParams) (UserMissionSubmissions, error)
 	UpdateNewsArticle(ctx context.Context, arg UpdateNewsArticleParams) (NewsArticles, error)
 	UpdateOperatorPayoutStatus(ctx context.Context, arg UpdateOperatorPayoutStatusParams) (OperatorPayouts, error)
+	UpdateProjectPhysicalHealthStatus(ctx context.Context, arg UpdateProjectPhysicalHealthStatusParams) error
+	UpdateSpiderFrameCleaningStatus(ctx context.Context, id uuid.UUID) error
+	UpdateSpiderFramePhysicalHealthStatus(ctx context.Context, arg UpdateSpiderFramePhysicalHealthStatusParams) error
+	UpdateSpiderFramePlaque(ctx context.Context, arg UpdateSpiderFramePlaqueParams) (SpiderFrames, error)
 	UpdateSubscriptionPlan(ctx context.Context, arg UpdateSubscriptionPlanParams) (SubscriptionPlans, error)
 	UpdateSubscriptionStatus(ctx context.Context, arg UpdateSubscriptionStatusParams) (DonationSubscriptions, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error

@@ -573,7 +573,20 @@ func (s *Service) GetUserProfile(ctx context.Context, userID uuid.UUID) (*UserSu
 	}, nil
 }
 
+// parseAllowedGoogleAudiences parses comma-separated Google OAuth Client IDs (e.g. Web + Android).
+func parseAllowedGoogleAudiences(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
 // validateGoogleIDToken cryptographically validates a Google OIDC ID token structure, signature, and claims.
+// Supports multiple comma-separated audiences in GOOGLE_CLIENT_ID (e.g., Web + Android Client IDs).
 func (s *Service) validateGoogleIDToken(ctx context.Context, idToken string) (string, string, error) {
 	if strings.TrimSpace(idToken) == "" {
 		return "", "", errors.New("google ID token must not be empty")
@@ -584,7 +597,19 @@ func (s *Service) validateGoogleIDToken(ctx context.Context, idToken string) (st
 		verifier = idtoken.Validate
 	}
 
-	payload, err := verifier(ctx, idToken, s.config.OAuth.GoogleClientID)
+	audiences := parseAllowedGoogleAudiences(s.config.OAuth.GoogleClientID)
+	var payload *idtoken.Payload
+	var err error
+	if len(audiences) == 0 {
+		payload, err = verifier(ctx, idToken, "")
+	} else {
+		for _, aud := range audiences {
+			payload, err = verifier(ctx, idToken, aud)
+			if err == nil && payload != nil {
+				break
+			}
+		}
+	}
 	if err != nil {
 		return "", "", fmt.Errorf("cryptographic Google ID token verification failed: %w", err)
 	}
@@ -602,9 +627,18 @@ func (s *Service) validateGoogleIDToken(ctx context.Context, idToken string) (st
 		return "", "", errors.New("google ID token has expired")
 	}
 
-	// If GoogleClientID is configured, verify audience matches
-	if s.config.OAuth.GoogleClientID != "" && payload.Audience != s.config.OAuth.GoogleClientID {
-		return "", "", errors.New("google ID token audience mismatch")
+	// If GoogleClientID(s) are configured, verify audience matches one of them
+	if len(audiences) > 0 {
+		matched := false
+		for _, aud := range audiences {
+			if payload.Audience == aud {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return "", "", errors.New("google ID token audience mismatch")
+		}
 	}
 
 	emailRaw, ok := payload.Claims["email"].(string)
@@ -1311,3 +1345,89 @@ func (e *AccountLockedError) Error() string { return ErrAccountLocked.Error() }
 
 // Is lets errors.Is(err, ErrAccountLocked) keep working.
 func (e *AccountLockedError) Is(target error) bool { return target == ErrAccountLocked }
+
+// RecordAuditLogInput defines an immutable compliance audit trail entry.
+type RecordAuditLogInput struct {
+	AdminID    *uuid.UUID
+	UserID     *uuid.UUID
+	OperatorID *uuid.UUID
+	Action     string
+	EntityType string
+	EntityID   *uuid.UUID
+	OldValues  []byte
+	NewValues  []byte
+	IPAddress  string
+}
+
+// RecordAuditLog persists a compliance audit trail record in audit_logs.
+func (s *Service) RecordAuditLog(ctx context.Context, in RecordAuditLogInput) (*store.AuditLogs, error) {
+	id, _ := uuid.NewV7()
+	var adminID, userID, opID, entityID pgtype.UUID
+	if in.AdminID != nil {
+		adminID = pgtype.UUID{Bytes: *in.AdminID, Valid: true}
+	}
+	if in.UserID != nil {
+		userID = pgtype.UUID{Bytes: *in.UserID, Valid: true}
+	}
+	if in.OperatorID != nil {
+		opID = pgtype.UUID{Bytes: *in.OperatorID, Valid: true}
+	}
+	if in.EntityID != nil {
+		entityID = pgtype.UUID{Bytes: *in.EntityID, Valid: true}
+	}
+
+	rec, err := s.store.CreateAuditLog(ctx, store.CreateAuditLogParams{
+		ID:         id,
+		AdminID:    adminID,
+		UserID:     userID,
+		OperatorID: opID,
+		Action:     in.Action,
+		EntityType: in.EntityType,
+		EntityID:   entityID,
+		OldValues:  in.OldValues,
+		NewValues:  in.NewValues,
+		IpAddress:  pgtype.Text{String: in.IPAddress, Valid: in.IPAddress != ""},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to record audit log: %w", err)
+	}
+	return &rec, nil
+}
+
+// ListAuditLogs retrieves back-office compliance audit logs with optional entity_type and action filters.
+func (s *Service) ListAuditLogs(ctx context.Context, entityType, action string, limit, offset int32) ([]store.AuditLogs, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	items, err := s.store.ListAuditLogs(ctx, store.ListAuditLogsParams{
+		Limit:      limit,
+		Offset:     offset,
+		EntityType: pgtype.Text{String: entityType, Valid: entityType != ""},
+		Action:     pgtype.Text{String: action, Valid: action != ""},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.AuditLogs{}
+	}
+	return items, nil
+}
+
+
+// DeleteAccount soft-deletes a user account (UU PDP compliance) and revokes all active tokens & FCM devices.
+func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		txStore := store.New(tx)
+		if err := txStore.SoftDeleteUser(ctx, userID); err != nil {
+			return fmt.Errorf("failed to soft-delete user: %w", err)
+		}
+		if err := txStore.RevokeAllUserTokensAnyType(ctx, userID); err != nil {
+			return fmt.Errorf("failed to revoke user tokens on deletion: %w", err)
+		}
+		return nil
+	})
+}

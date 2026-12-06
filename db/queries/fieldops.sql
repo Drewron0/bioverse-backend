@@ -52,13 +52,13 @@ INSERT INTO media_evidences (
     captured_by_operator_id, uploaded_by_admin_id, media_type,
     milestone_month, milestone_title, subtitle_metrics, media_url,
     gps_latitude, gps_longitude, depth_meters, is_verified_healthy, captured_at,
-    donation_id
+    donation_id, exif_metadata
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8,
     $9, $10, $11, $12,
     $13, $14, $15, $16, $17,
-    $18
+    $18, $19
 ) RETURNING *;
 
 -- name: UpdateCoralFragmentLatestPhoto :exec
@@ -140,3 +140,83 @@ WHERE operator_id = $2
   AND verification_status = 'verified'
   AND payout_id IS NULL;
 
+-- name: CreateSubseaTelemetryLog :one
+INSERT INTO subsea_telemetry_logs (
+    id, zone_id, spider_frame_id, recorded_by_operator_id, entered_by_admin_id,
+    water_temperature_celsius, temperature_status, salinity_psu, visibility_meters,
+    camera_station_code, recorded_at
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9,
+    $10, $11
+) RETURNING *;
+
+-- name: ListSubseaTelemetryLogsByZone :many
+SELECT * FROM subsea_telemetry_logs
+WHERE zone_id = $1
+ORDER BY recorded_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: ListSubseaTelemetryLogsByCompany :many
+SELECT DISTINCT stl.*
+FROM subsea_telemetry_logs stl
+LEFT JOIN spider_frames sf ON stl.spider_frame_id = sf.id
+WHERE sf.company_id = $1
+   OR stl.zone_id IN (
+       SELECT DISTINCT zone_id FROM spider_frames WHERE company_id = $1
+   )
+ORDER BY stl.recorded_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: ListRecentSubseaTelemetryLogs :many
+SELECT * FROM subsea_telemetry_logs
+ORDER BY recorded_at DESC
+LIMIT $1 OFFSET $2;
+
+
+
+-- name: CreateCommunityGroup :one
+INSERT INTO community_groups (
+    id, zone_id, name, group_type, contact_phone, is_active
+) VALUES (
+    $1, $2, $3, $4, $5, $6
+) RETURNING *;
+
+-- name: ListCommunityGroups :many
+SELECT * FROM community_groups
+WHERE is_active = true
+ORDER BY name ASC;
+
+-- name: ListCommunityGroupsByZone :many
+SELECT * FROM community_groups
+WHERE zone_id = $1 AND is_active = true
+ORDER BY name ASC;
+
+
+-- name: CreateSurveyRecord :one
+INSERT INTO survey_records (
+    id, project_id, spider_frame_id, surveyed_by_operator_id, entered_by_admin_id,
+    survey_type, indicator_name, measured_value, unit, raw_data_url, survey_date
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10, $11
+) RETURNING *;
+
+-- name: ListSurveyRecords :many
+SELECT * FROM survey_records
+ORDER BY survey_date DESC, created_at DESC
+LIMIT $1 OFFSET $2;
+
+-- name: ListSurveyRecordsByProject :many
+SELECT * FROM survey_records
+WHERE project_id = $1
+ORDER BY survey_date DESC, created_at DESC
+LIMIT $2 OFFSET $3;
+
+-- name: ListSurveyRecordsByCompany :many
+SELECT DISTINCT sr.*
+FROM survey_records sr
+JOIN spider_frames sf ON sr.spider_frame_id = sf.id
+WHERE sf.company_id = $1
+ORDER BY sr.survey_date DESC, sr.created_at DESC
+LIMIT $2 OFFSET $3;

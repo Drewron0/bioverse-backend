@@ -49,6 +49,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, userAuthMiddleware, adminAuthMidd
 		userRouter.Get("/me", h.handleGetMe)
 		userRouter.Get("/me/stats", h.handleGetUserStats)
 		userRouter.Patch("/me", h.handlePatchMe)
+		userRouter.Delete("/me", h.handleDeleteMe)
 		userRouter.Post("/fcm-token", h.handleFCMToken)
 	})
 
@@ -69,6 +70,12 @@ func (h *Handler) RegisterRoutes(r chi.Router, userAuthMiddleware, adminAuthMidd
 			protected.Post("/mfa/setup", h.handleAdminMFASetup)
 			protected.Post("/mfa/verify", h.handleAdminMFAVerify)
 		})
+	})
+
+	r.Group(func(adminCompliance chi.Router) {
+		adminCompliance.Use(adminAuthMiddleware)
+		adminCompliance.Use(RequireAdminRole("super_admin", "operations", "finance"))
+		adminCompliance.Get("/v1/admin/audit-logs", h.handleListAuditLogs)
 	})
 }
 
@@ -744,5 +751,47 @@ func writeAccountLocked(w http.ResponseWriter, r *http.Request, until time.Time)
 			Code:     "ACCOUNT_LOCKED",
 		},
 		LockedUntil: until,
+	})
+}
+
+func (h *Handler) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	entityType := strings.TrimSpace(r.URL.Query().Get("entity_type"))
+	action := strings.TrimSpace(r.URL.Query().Get("action"))
+
+	limit := int32(50)
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 200 {
+			limit = int32(v)
+		}
+	}
+	offset := int32(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = int32(v)
+		}
+	}
+
+	items, err := h.service.ListAuditLogs(r.Context(), entityType, action, limit, offset)
+	if err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+
+func (h *Handler) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
+	userID, ok := GetUserIDFromContext(r.Context())
+	if !ok {
+		httperr.Unauthorized(w, r, "Authentication required")
+		return
+	}
+	if err := h.service.DeleteAccount(r.Context(), userID); err != nil {
+		httperr.InternalServerError(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "deletion_scheduled",
+		"message": "Your account has been soft-deleted and all active sessions have been revoked.",
 	})
 }

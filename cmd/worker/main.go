@@ -58,6 +58,14 @@ func main() {
 	subscriptionTicker := time.NewTicker(1 * time.Hour)
 	defer subscriptionTicker.Stop()
 
+	// Background ticker for expired/revoked token cleanup (every 6 hours)
+	tokenCleanupTicker := time.NewTicker(6 * time.Hour)
+	defer tokenCleanupTicker.Stop()
+
+	// Daily maintenance ticker for pet health decay and UU PDP anonymisation (every 24 hours)
+	dailyTicker := time.NewTicker(24 * time.Hour)
+	defer dailyTicker.Stop()
+
 	go func() {
 		for {
 			select {
@@ -71,6 +79,16 @@ func main() {
 				jobCtx, jobCancel := context.WithTimeout(context.Background(), 30*time.Second)
 				_, _ = jobRunner.ProcessDueSubscriptions(jobCtx, 50)
 				jobCancel()
+			case <-tokenCleanupTicker.C:
+				jobCtx, jobCancel := context.WithTimeout(context.Background(), 30*time.Second)
+				_, _ = jobRunner.CleanupExpiredTokens(jobCtx)
+				jobCancel()
+			case <-dailyTicker.C:
+				jobCtx, jobCancel := context.WithTimeout(context.Background(), 60*time.Second)
+				_, _ = jobRunner.DecayPetHealth(jobCtx)
+				_, _ = jobRunner.AnonymiseDeletedUsers(jobCtx)
+				_, _ = jobRunner.RefreshExchangeRates(jobCtx)
+				jobCancel()
 			}
 		}
 	}()
@@ -78,7 +96,7 @@ func main() {
 	shutdown := make(chan os.Signal, 1)
 	signal.Notify(shutdown, os.Interrupt, syscall.SIGTERM)
 
-	appLogger.Info("worker engine running, active schedules: expired checkouts (1m), subscription billing (1h)")
+	appLogger.Info("worker engine running, active schedules: expired checkouts (1m), subscription billing (1h), token cleanup (6h), pet health decay & UU PDP anonymisation (24h)")
 
 	<-shutdown
 	appLogger.Info("shutting down worker gracefully...")

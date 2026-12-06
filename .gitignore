@@ -20,6 +20,12 @@ coverage.html
 *.key
 *credentials*.json
 *service-account*.json
+*firebase-adminsdk*.json
+
+# Media, demo recordings & logs
+*.mp4
+*.webm
+*.log
 
 # Workspace and agent settings
 .agents/

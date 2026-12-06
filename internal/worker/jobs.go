@@ -2,16 +2,20 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/Drewron0/bioverse-backend/internal/platform/database"
+	"github.com/Drewron0/bioverse-backend/internal/platform/decimalutil"
 	"github.com/Drewron0/bioverse-backend/internal/platform/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 )
 
 // JobRunner coordinates automated background tasks and maintenance routines.
@@ -157,4 +161,99 @@ func (j *JobRunner) ProcessDueSubscriptions(ctx context.Context, batchSize int32
 		j.logger.Info("subscription billing check cycle completed (demo only, cycle advanced without live monetary charge)", slog.Int("processed_count", processedCount))
 	}
 	return processedCount, nil
+}
+
+
+// DecayPetHealth reduces health_percent by 5 for virtual pets without care in the last 24 hours.
+func (j *JobRunner) DecayPetHealth(ctx context.Context) (int64, error) {
+	affected, err := j.store.DecayInactivePetHealth(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to decay inactive pet health: %w", err)
+	}
+	if affected > 0 {
+		j.logger.Info("daily pet health decay completed", slog.Int64("affected_pets", affected))
+	}
+	return affected, nil
+}
+
+// CleanupExpiredTokens purges expired and revoked user/admin tokens older than 7 days.
+func (j *JobRunner) CleanupExpiredTokens(ctx context.Context) (int64, error) {
+	userDeleted, err := j.store.CleanupExpiredUserTokens(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to cleanup expired user tokens: %w", err)
+	}
+	adminDeleted, err := j.store.CleanupExpiredAdminTokens(ctx)
+	if err != nil {
+		return userDeleted, fmt.Errorf("failed to cleanup expired admin tokens: %w", err)
+	}
+	total := userDeleted + adminDeleted
+	if total > 0 {
+		j.logger.Info("expired token cleanup completed",
+			slog.Int64("user_tokens_deleted", userDeleted),
+			slog.Int64("admin_tokens_deleted", adminDeleted),
+		)
+	}
+	return total, nil
+}
+
+// AnonymiseDeletedUsers scrubs PII from soft-deleted accounts past the 30-day UU PDP retention window.
+func (j *JobRunner) AnonymiseDeletedUsers(ctx context.Context) (int64, error) {
+	affected, err := j.store.AnonymiseDeletedUsers(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to anonymise deleted users: %w", err)
+	}
+	if affected > 0 {
+		j.logger.Info("UU PDP deleted user anonymisation completed", slog.Int64("anonymised_users", affected))
+	}
+	return affected, nil
+}
+
+
+// RefreshExchangeRates fetches the latest USD->IDR exchange rate from an open FX feed and records it in exchange_rates.
+func (j *JobRunner) RefreshExchangeRates(ctx context.Context) (decimal.Decimal, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://open.er-api.com/v6/latest/USD", nil)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("failed fetching exchange rates: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return decimal.Zero, fmt.Errorf("exchange rate provider returned status %d", resp.StatusCode)
+	}
+
+	var body struct {
+		Result string             `json:"result"`
+		Rates  map[string]float64 `json:"rates"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return decimal.Zero, fmt.Errorf("failed decoding exchange rate payload: %w", err)
+	}
+	idrFloat, ok := body.Rates["IDR"]
+	if !ok || idrFloat < 1000 || idrFloat > 100000 {
+		return decimal.Zero, fmt.Errorf("invalid IDR exchange rate received: %v", idrFloat)
+	}
+
+	rate := decimal.NewFromFloat(idrFloat).Round(6)
+	id, _ := uuid.NewV7()
+	_, err = j.store.CreateExchangeRate(ctx, store.CreateExchangeRateParams{
+		ID:          id,
+		BaseCode:    "USD",
+		QuoteCode:   "IDR",
+		Rate:        decimalutil.ToNumeric(rate),
+		Source:      "open.er-api.com",
+		EffectiveAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+	})
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("failed persisting USD->IDR exchange rate: %w", err)
+	}
+	j.logger.Info("exchange rate USD->IDR refreshed", slog.String("rate", rate.StringFixed(2)))
+	return rate, nil
 }
