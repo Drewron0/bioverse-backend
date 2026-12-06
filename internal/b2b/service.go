@@ -922,6 +922,8 @@ func (s *Service) BuildReportExportPayload(ctx context.Context, companyID, repor
 	}
 	evidences, _ := s.listCompanyEvidences(ctx, companyID, 0, 50)
 	metrics, _ := s.ListCompanyMetrics(ctx, companyID, target.FiscalYear)
+	frames, _ := s.listCompanyFrames(ctx, companyID)
+	telemetry, _ := s.latestCompanyTelemetry(ctx, companyID)
 	if len(metrics) == 0 {
 		metrics = dash.BiodiversityMetrics
 	}
@@ -949,6 +951,12 @@ func (s *Service) BuildReportExportPayload(ctx context.Context, companyID, repor
 		Pojk51Readiness: pojkPct,
 		Metrics:         metrics,
 		Evidences:       evidences,
+
+		ReportingFrequency: dash.ReportingFrequency,
+		TargetSROI:         dash.TargetSROIRatio,
+		Frames:             frames,
+		Telemetry:          telemetry,
+		Photos:             fetchEvidencePhotos(ctx, evidences, 4),
 	}, nil
 }
 

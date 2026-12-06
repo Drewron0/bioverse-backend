@@ -84,6 +84,12 @@ func TestESGExportsPDFCSVZIPAndPRKit(t *testing.T) {
 	if !bytes.HasPrefix(pdfBytes, []byte("%PDF-1.4")) || !bytes.Contains(pdfBytes, []byte("PT Samudera Nusantara Tbk")) {
 		t.Fatal("generated PDF is missing valid header or company name")
 	}
+	if !bytes.Contains(pdfBytes, []byte("/Filter /FlateDecode")) || bytes.Count(pdfBytes, []byte("/Type /Page ")) < 1 {
+		t.Fatal("generated PDF has no compressed page content")
+	}
+	if got := executiveSummaryText(payload); !strings.Contains(got, "12,450 coral fragments") || !strings.Contains(got, "1 of 1 biodiversity indicators are compliant") {
+		t.Fatalf("executive summary missing key figures: %s", got)
+	}
 
 	csvBytes := BuildESGCSV(payload)
 	if !strings.Contains(string(csvBytes), "Hard Coral Cover Percentage") || !strings.Contains(string(csvBytes), "1 : 4.12") {

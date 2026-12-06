@@ -33,111 +33,14 @@ type ESGExportPayload struct {
 	Pojk51Readiness float64
 	Metrics         []BiodiversityMetricDTO
 	Evidences       []MediaEvidenceDTO
-}
 
-// BuildESGPDF renders a valid, self-contained %PDF-1.4 ESG compliance audit document.
-func BuildESGPDF(p *ESGExportPayload) []byte {
-	lines := []string{
-		"BIOVERSE B2B ESG COMPLIANCE AUDIT REPORT",
-		fmt.Sprintf("Report Title: %s", safePDFText(p.Title)),
-		fmt.Sprintf("Corporate Partner: %s (%s)", safePDFText(p.CompanyName), safePDFText(nonEmpty(p.OJKTicker, "N/A"))),
-		fmt.Sprintf("Reporting Period: %s | Framework: %s | Standard: %s", safePDFText(p.PeriodLabel), safePDFText(p.Framework), safePDFText(p.BiodiversityStd)),
-		fmt.Sprintf("Assurance Grade: %s | Auditor Status: %s | Generated: %s", safePDFText(p.AssuranceGrade), safePDFText(p.AuditorStatus), p.GeneratedAt.UTC().Format("2006-01-02 15:04 UTC")),
-		"------------------------------------------------------------------------",
-		"1. EXECUTIVE IMPACT SUMMARY",
-		fmt.Sprintf("   Total Coral Fragments Planted : %d / %d annual target", p.FragmentsTotal, p.AnnualTarget),
-		fmt.Sprintf("   Baseline Survival Rate        : %.2f%% (Benchmark: >= %.2f%%)", p.SurvivalRate, p.BenchmarkRate),
-		fmt.Sprintf("   Social Return (SROI)          : 1 : %.2f", p.SROIRatio),
-		fmt.Sprintf("   POJK 51 Readiness             : %.2f%%", p.Pojk51Readiness),
-		"------------------------------------------------------------------------",
-		"2. OJK-READY BIODIVERSITY METRICS (POJK 51 / GRI 101 & 304)",
-	}
-
-	if len(p.Metrics) == 0 {
-		lines = append(lines, "   No biodiversity metrics recorded for this fiscal period yet.")
-	} else {
-		for _, m := range p.Metrics {
-			lines = append(lines, fmt.Sprintf("   - %s: Baseline %s %s | Current %s %s | Target %s %s | Var %s%% [%s]",
-				safePDFText(m.IndicatorName),
-				safePDFText(m.BaselineValue), safePDFText(m.Unit),
-				safePDFText(m.CurrentValue), safePDFText(m.Unit),
-				safePDFText(m.TargetValue), safePDFText(m.Unit),
-				safePDFText(m.VariancePercentage),
-				strings.ToUpper(safePDFText(m.Status)),
-			))
-		}
-	}
-
-	lines = append(lines,
-		"------------------------------------------------------------------------",
-		"3. VERIFIED SUBSEA PHOTOGRAPHIC EVIDENCE",
-	)
-	if len(p.Evidences) == 0 {
-		lines = append(lines, "   No photographic milestones attached yet.")
-	} else {
-		for i, ev := range p.Evidences {
-			if i >= 10 {
-				lines = append(lines, fmt.Sprintf("   ... and %d additional verified records in CSV/ZIP annex.", len(p.Evidences)-10))
-				break
-			}
-			lines = append(lines, fmt.Sprintf("   - Month %d | %s | GPS: %s, %s | Depth: %sm | Healthy: %v",
-				ev.MilestoneMonth,
-				safePDFText(ev.MilestoneTitle),
-				safePDFText(ev.GPSLatitude),
-				safePDFText(ev.GPSLongitude),
-				safePDFText(ev.DepthMeters),
-				ev.IsVerifiedHealthy,
-			))
-		}
-	}
-
-	var stream bytes.Buffer
-	stream.WriteString("BT\n")
-	y := 756
-	for idx, line := range lines {
-		if y < 48 {
-			break
-		}
-		if idx == 0 {
-			stream.WriteString(fmt.Sprintf("/F2 14 Tf 48 %d Td (%s) Tj\n", y, escapePDF(line)))
-			y -= 24
-			continue
-		}
-		if strings.HasPrefix(line, "1.") || strings.HasPrefix(line, "2.") || strings.HasPrefix(line, "3.") {
-			stream.WriteString(fmt.Sprintf("/F2 11 Tf 1 0 0 1 48 %d Tm (%s) Tj\n", y, escapePDF(line)))
-			y -= 16
-			continue
-		}
-		stream.WriteString(fmt.Sprintf("/F1 9.5 Tf 1 0 0 1 48 %d Tm (%s) Tj\n", y, escapePDF(line)))
-		y -= 14
-	}
-	stream.WriteString("ET\n")
-
-	contentBytes := stream.Bytes()
-	var pdf bytes.Buffer
-	pdf.WriteString("%PDF-1.4\n")
-
-	offsets := make([]int, 0, 6)
-	writeObj := func(num int, body string) {
-		offsets = append(offsets, pdf.Len())
-		pdf.WriteString(fmt.Sprintf("%d 0 obj\n%s\nendobj\n", num, body))
-	}
-
-	writeObj(1, "<< /Type /Catalog /Pages 2 0 R >>")
-	writeObj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-	writeObj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>")
-	writeObj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-	writeObj(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
-	writeObj(6, fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(contentBytes), contentBytes))
-
-	xrefStart := pdf.Len()
-	pdf.WriteString(fmt.Sprintf("xref\n0 %d\n", len(offsets)+1))
-	pdf.WriteString("0000000000 65535 f \n")
-	for _, off := range offsets {
-		pdf.WriteString(fmt.Sprintf("%010d 00000 n \n", off))
-	}
-	pdf.WriteString(fmt.Sprintf("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xrefStart))
-	return pdf.Bytes()
+	ReportingFrequency string
+	TargetSROI         float64
+	Frames             []SpiderFrameDTO
+	Telemetry          *TelemetrySnapshotDTO
+	// Photos holds JPEG bytes of evidence photos keyed by evidence ID. Only
+	// photos that could be fetched are present; the PDF shows up to four.
+	Photos map[string][]byte
 }
 
 // BuildMetricsCSV formats biodiversity metrics as a downloadable CSV dataset.
@@ -200,7 +103,7 @@ func BuildESGZIP(p *ESGExportPayload) ([]byte, error) {
 		"reporting_period": p.PeriodLabel,
 		"generated_at":     p.GeneratedAt.UTC().Format(time.RFC3339),
 		"files": map[string]string{
-			"esg-audit-report.pdf":        hex.EncodeToString(pdfSum[:]),
+			"esg-audit-report.pdf":         hex.EncodeToString(pdfSum[:]),
 			"esg-biodiversity-dataset.csv": hex.EncodeToString(csvSum[:]),
 		},
 	}, "", "  ")
@@ -245,11 +148,11 @@ func BuildMediaArchiveZIP(companyName string, frames []SpiderFrameDTO, telemetry
 	cw.Flush()
 
 	manifest, _ := json.MarshalIndent(map[string]any{
-		"company_name":       companyName,
-		"exported_at":        time.Now().UTC().Format(time.RFC3339),
-		"active_frames":      frames,
-		"latest_telemetry":   telemetry,
-		"evidence_records":   evidences,
+		"company_name":     companyName,
+		"exported_at":      time.Now().UTC().Format(time.RFC3339),
+		"active_frames":    frames,
+		"latest_telemetry": telemetry,
+		"evidence_records": evidences,
 	}, "", "  ")
 
 	var buf bytes.Buffer
@@ -326,27 +229,6 @@ func BuildPRKitZIP(companyName, ticker, plaqueText string, frames []SpiderFrameD
 		return nil, err
 	}
 	return buf.Bytes(), nil
-}
-
-func safePDFText(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= 32 && r <= 126 {
-			b.WriteRune(r)
-		} else if r == '\n' || r == '\r' || r == '\t' {
-			b.WriteByte(' ')
-		} else {
-			b.WriteByte('?')
-		}
-	}
-	return b.String()
-}
-
-func escapePDF(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, "(", `\(`)
-	s = strings.ReplaceAll(s, ")", `\)`)
-	return s
 }
 
 func nonEmpty(v, fallback string) string {
