@@ -4,6 +4,27 @@ Dokumen ini adalah daftar lengkap seluruh celah, utang teknis, sinkronisasi kont
 
 ---
 
+## Status Verifikasi Minggu 13 (Pra-Beta)
+
+Audit ulang terhadap kode pada Minggu 13. Beberapa item di bawah yang semula terbuka
+ternyata sudah selesai; statusnya sudah dikoreksi di tabel dan daftar berikut.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| `go build ./...` | Lolos |
+| `go vet ./...` | Bersih |
+| `go test -p 1 ./...` | 19 paket `ok`, 0 gagal |
+| Route di kode yang belum ada di `api/openapi.yaml` | 0 |
+| `DELETE /v1/app/users/me` + anonimisasi UU PDP | Selesai (`internal/identity/service.go`, `internal/worker/jobs.go`) |
+| Job worker `decay_pet_health`, `cleanup_expired_tokens`, `anonymise_deleted_users`, `refresh_exchange_rates` | Selesai dan terjadwal di `cmd/worker/main.go` |
+| Endpoint `admin/conservation/incidents` (lapor/list/resolve) | Selesai |
+| Route telemetry di `api/openapi.yaml` | Selesai |
+| Error job terjadwal | Kini dicatat (`logJobError`); sebelumnya dibuang diam-diam |
+
+Rencana beta: lihat `bioverse-frontend/BioVerse/docs/BETA_TEST_PLAN.md`.
+
+---
+
 ## Ringkasan Status Modul Saat Ini
 
 | Domain / Modul | Kondisi di Kode Saat Ini | Sisa Pekerjaan Utama |
@@ -28,7 +49,7 @@ Dokumen ini adalah daftar lengkap seluruh celah, utang teknis, sinkronisasi kont
     - `GET /v1/app/missions` mengembalikan `completed_today: true` jika misi sudah disubmit pada rentang `00:00-07:00 WIB` (`Asia/Jakarta`).
     - `GET /v1/admin/gamification/submissions` dan `POST /v1/admin/gamification/submissions/{id}/review` merespons normal.
 
-- [ ] **1.2. Nonaktifkan Auto-Approve Fallback CV (`CV_FALLBACK_AUTO_APPROVE=false`)**
+- [~] **1.2. Nonaktifkan Auto-Approve Fallback CV (`CV_FALLBACK_AUTO_APPROVE=false`)** *(Kode selesai: `cmd/api/main.go` kini default `false` saat `APP_ENV=production`. Sisa: pastikan env di server produksi tidak menimpanya dengan `true`.)*
   - *Lokasi:* `cmd/api/main.go` (default `true` bila env tidak diset), `internal/gamification/service.go`.
   - *Masalah:* Selama service Python CV belum aktif di `CV_SERVICE_URL`, foto polos apa pun tetap lolos `verified` dan langsung memberi poin/XP.
   - *Tindakan:*
@@ -43,7 +64,7 @@ Dokumen ini adalah daftar lengkap seluruh celah, utang teknis, sinkronisasi kont
     2. Verifikasi seluruh field proyek di `GET /v1/app/donations/{id}` & `/history` (`project_id`, `project_title`, `project_category`, `image_url`, `location_name`, `quantity`).
     3. Pastikan unit teradopsi langsung muncul di `GET /v1/app/conservation/units/my` untuk `coral_adoption`, `mangrove_planting`, dan `tree_planting`.
 
-- [ ] **1.4. Aktivasi & Multi-Audience Google Sign-In Android (`POST /v1/app/auth/google`)**
+- [~] **1.4. Aktivasi & Multi-Audience Google Sign-In Android (`POST /v1/app/auth/google`)** *(Kode selesai: `parseAllowedGoogleAudiences` di `internal/identity/service.go` menerima daftar audience dipisah koma, diuji di `internal/identity/oauth_test.go`. Sisa: pendaftaran SHA-1 debug/release di Google Cloud Console — tindakan manusia.)*
   - *Lokasi:* `internal/identity/service.go` (`validateGoogleIDToken`), `.env` server (`GOOGLE_CLIENT_ID`).
   - *Masalah:*
     1. Tim frontend masih menunggu OAuth Client ID Android (SHA-1) sebelum memasang tombol Google Sign-In.

@@ -73,21 +73,27 @@ func main() {
 				return
 			case <-expiredTicker.C:
 				jobCtx, jobCancel := context.WithTimeout(context.Background(), 30*time.Second)
-				_, _ = jobRunner.ProcessExpiredDonations(jobCtx, 50)
+				_, err := jobRunner.ProcessExpiredDonations(jobCtx, 50)
+				logJobError(appLogger, "process_expired_donations", err)
 				jobCancel()
 			case <-subscriptionTicker.C:
 				jobCtx, jobCancel := context.WithTimeout(context.Background(), 30*time.Second)
-				_, _ = jobRunner.ProcessDueSubscriptions(jobCtx, 50)
+				_, err := jobRunner.ProcessDueSubscriptions(jobCtx, 50)
+				logJobError(appLogger, "process_due_subscriptions", err)
 				jobCancel()
 			case <-tokenCleanupTicker.C:
 				jobCtx, jobCancel := context.WithTimeout(context.Background(), 30*time.Second)
-				_, _ = jobRunner.CleanupExpiredTokens(jobCtx)
+				_, err := jobRunner.CleanupExpiredTokens(jobCtx)
+				logJobError(appLogger, "cleanup_expired_tokens", err)
 				jobCancel()
 			case <-dailyTicker.C:
 				jobCtx, jobCancel := context.WithTimeout(context.Background(), 60*time.Second)
-				_, _ = jobRunner.DecayPetHealth(jobCtx)
-				_, _ = jobRunner.AnonymiseDeletedUsers(jobCtx)
-				_, _ = jobRunner.RefreshExchangeRates(jobCtx)
+				_, decayErr := jobRunner.DecayPetHealth(jobCtx)
+				logJobError(appLogger, "decay_pet_health", decayErr)
+				_, anonErr := jobRunner.AnonymiseDeletedUsers(jobCtx)
+				logJobError(appLogger, "anonymise_deleted_users", anonErr)
+				_, fxErr := jobRunner.RefreshExchangeRates(jobCtx)
+				logJobError(appLogger, "refresh_exchange_rates", fxErr)
 				jobCancel()
 			}
 		}
@@ -96,11 +102,20 @@ func main() {
 	shutdown := make(chan os.Signal, 1)
 	signal.Notify(shutdown, os.Interrupt, syscall.SIGTERM)
 
-	appLogger.Info("worker engine running, active schedules: expired checkouts (1m), subscription billing (1h), token cleanup (6h), pet health decay & UU PDP anonymisation (24h)")
+	appLogger.Info("worker engine running, active schedules: expired checkouts (1m), subscription billing (1h), token cleanup (6h), pet health decay & UU PDP anonymisation & exchange rates (24h)")
 
 	<-shutdown
 	appLogger.Info("shutting down worker gracefully...")
 	cancel()
 
 	appLogger.Info("worker stopped successfully")
+}
+
+// logJobError surfaces a failed scheduled job. Without this a broken daily job
+// (UU PDP anonymisation in particular) would fail silently in production.
+func logJobError(logger *slog.Logger, job string, err error) {
+	if err == nil {
+		return
+	}
+	logger.Error("scheduled job failed", slog.String("job", job), slog.String("error", err.Error()))
 }
